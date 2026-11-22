@@ -3820,3 +3820,239 @@ body.dark-theme .registration-callout-card .callout-arrow-icon {
   color: #fbbf24;
 }
 
+/* ==================================================================== */
+/* 2026-11-23: LECTURES HUB & ANTI-SHARING VOICE PLAYER & APP DOWNLOAD */
+/* ==================================================================== */
+
+/* Header App Download Button */
+.btn-download-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(16, 185, 129, 0.05)) !important;
+  color: #047857 !important;
+  border: 1px solid rgba(16, 185, 129, 0.4) !important;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn-download-app:hover {
+  background: rgba(16, 185, 129, 0.25) !important;
+  transform: translateY(-1px);
+}
+
+body.dark-theme .btn-download-app {
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #34d399 !important;
+  border-color: rgba(52, 211, 153, 0.5) !important;
+}
+
+/* App Install Callout Banner */
+.app-install-banner {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+/* Student Portal Subnav */
+.student-portal-subnav .student-subtab-btn {
+  transition: all 0.2s ease;
+}
+
+.student-portal-subnav .student-subtab-btn.active {
+  background: var(--primary-color) !important;
+  color: white !important;
+  box-shadow: 0 2px 6px rgba(27, 61, 140, 0.25);
+}
+
+/* Lecture Cards */
+.lecture-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 1.1rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  transition: var(--transition);
+}
+
+.lecture-card:hover {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
+  border-color: var(--primary-light);
+}
+
+.lecture-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.lecture-subject-tag {
+  display: inline-block;
+  background: var(--primary-light);
+  color: var(--primary-color);
+  font-weight: 800;
+  font-size: 0.8rem;
+  padding: 3px 10px;
+  border-radius: 14px;
+}
+
+/* Protected Custom Audio Player (Anti-Sharing) */
+.custom-voice-player {
+  background: linear-gradient(135deg, rgba(27, 61, 140, 0.04), rgba(27, 61, 140, 0.01));
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.voice-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.voice-play-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: none;
+  background: var(--primary-color);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, background-color 0.15s;
+}
+
+.voice-play-btn:hover {
+  transform: scale(1.06);
+  background: #1e40af;
+}
+
+.voice-progress-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voice-progress-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 3px;
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+body.dark-theme .voice-progress-track {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.voice-progress-fill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  background: var(--primary-color);
+  border-radius: 3px;
+  width: 0%;
+  transition: width 0.1s linear;
+}
+
+.voice-time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-family: monospace;
+}
+
+.voice-speed-pill {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-main);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voice-protection-note {
+  font-size: 0.74rem;
+  color: #b45309;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.08);
+}
+
+/* PDF Material Button */
+.btn-pdf-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(220, 38, 38, 0.08);
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn-pdf-attachment:hover {
+  background: rgba(220, 38, 38, 0.16);
+  transform: translateY(-1px);
+}
+
+/* Voice Recorder Pulse */
+@keyframes recordPulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.15); opacity: 0.7; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.recording-pulsing {
+  animation: recordPulse 1.2s infinite ease-in-out;
+}
+
+/* Lecture Subject Filter Pills */
+.lecture-subject-pill {
+  padding: 0.35rem 0.85rem;
+  font-size: 0.82rem;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-main);
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.lecture-subject-pill.active {
+  background: var(--primary-color) !important;
+  color: white !important;
+  border-color: var(--primary-color) !important;
+}
+
+

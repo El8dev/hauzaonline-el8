@@ -2,6 +2,49 @@
 
 ## Summary of Recent Changes
 
+### Date: 2026-11-23 (Online Lectures Hub & App Download Architecture - Full Implementation)
+- **Feature Goal**:
+  - Implement a segregated online lecture system per stage with audio recordings (voice notes) and PDF attachments.
+  - Strict stage isolation: students can only access lectures for their enrolled stage.
+  - Anti-sharing voice player with short-lived presigned URLs and protected UI controls.
+  - SOTA ultra-efficient Opus audio compression (24kbps) to drastically reduce storage and network bandwidth.
+  - PDF file size guardrail (max 15MB).
+  - Online button for downloading the app APK / PWA.
+- **Key Actions & Outputs**:
+  1. **Schema Migration ([supabase_lectures.sql](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/supabase_lectures.sql))**:
+     - Created `public.class_lectures` table (`id`, `stage`, `section`, `subject`, `title`, `description`, `audio_path`, `audio_duration`, `audio_size`, `pdf_path`, `pdf_name`, `pdf_size`, `created_by`, `created_at`, `updated_at`).
+     - Performance indexes `idx_class_lectures_stage` and `idx_class_lectures_created_at`.
+     - Enabled RLS with admin policy `lectures_admin_all`.
+     - Created `public.rpc_get_student_lectures(p_member_number, p_student_name)` using `SECURITY DEFINER` to strictly enforce that students only receive lectures matching their verified `stage`.
+     - Configured storage buckets: `lectures_media` (private, 50MB cap) and `app_releases` (public, 100MB cap).
+  2. **Admin Lecture Studio ([index.html](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/index.html), [src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js))**:
+     - Added `#tab-lectures-btn` in `.admin-nav-tabs` and studio card `#tab-lectures-content`.
+     - Built-in microphone voice recorder with SOTA Opus encoding (`audio/webm;codecs=opus`, 24kbps mono), generating crystal-clear voice notes at ~5.4MB per 30 minutes.
+     - Live duration timer, pulsing animation, preview player with estimated file size, and cancel/discard options.
+     - PDF attachment selector with client-side 15MB validation cap.
+     - Lecture list with stage filtering, real-time search, and administrative deletion (removes database record and files from `lectures_media`).
+  3. **Student Lecture Hub & Anti-Sharing Audio Player ([index.html](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/index.html), [src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js), [style.css](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/style.css))**:
+     - Added quick subtab switcher in `#student-exams-list-card` between "الامتحانات والاختبارات" and "المحاضرات والدروس الصوتية".
+     - Strictly queries lectures for `currentStudent.stage` via `rpc_get_student_lectures`.
+     - Protected in-app audio player:
+       - Strips native browser download controls (`controlsList="nodownload noplaybackrate"`).
+       - Disables right-click context menu and drag-to-copy (`user-select: none; -webkit-touch-callout: none;`).
+       - Fetches 5-minute short-lived signed URLs from Supabase Storage on playback demand so URLs cannot be shared externally.
+       - Custom scrubber track, elapsed/total timers, and variable speed control (1x, 1.25x, 1.5x, 2x).
+     - Secure PDF viewer button requesting signed URLs.
+  4. **App Download & PWA Install ([index.html](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/index.html), [src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js))**:
+     - Added "تحميل التطبيق" button to header controls and an installation callout banner in the student portal.
+     - Modernized `#apps-modal`:
+       - Instant PWA installation prompt trigger (`beforeinstallprompt`).
+       - Direct 1-click APK download linked to `app_releases` storage bucket (`hauza-online.apk`).
+       - Safari iOS Add-to-Home-Screen instructions.
+  5. **Verification**:
+     - Vitest: 20/20 unit tests passed.
+     - Vite: Production build compiled cleanly in 401ms.
+- **Status**: Completed and verified.
+
+---
+
 ### Date: 2026-10-21 (UI/UX Architecture: Resolution of Table Overflow Clipping on PC & Mobile via Layout Containment, RTL Sticky Column & Navigation Controls)
 - **Problem**:
   - The exam results table was severely clipped on both mobile and PC viewports. The right side (Student Name and Phone) and the left side (questions past Q5, date, actions) were cut off and unscrollable.

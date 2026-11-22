@@ -79,6 +79,10 @@
  <button id="btn-admin-gate-trigger" class="btn-admin header-btn" title="دخول المشرف">
  <span class="btn-text">المشرف</span>
  </button>
+ <button id="btn-download-app-header" class="btn-download-app header-btn" title="تحميل التطبيق على هاتفك">
+ <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+ <span class="btn-text">تحميل التطبيق</span>
+ </button>
  <button id="top-right-creators-btn" class="elite-corner-badge header-badge" aria-label="من قام بصنع التطبيق">
  <span class="badge-glow-effect"></span>
  
@@ -162,6 +166,20 @@
  المعتمدين والالتحاق الإلكتروني</p>
  </div>
  </div>
+ </div>
+
+ <!-- App Download Banner -->
+ <div class="app-install-banner" id="student-app-install-banner" style="display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(27, 61, 140, 0.04)); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.75rem 1rem; border-radius: var(--radius-sm); margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+ <div style="display: flex; align-items: center; gap: 0.6rem;">
+ <span style="font-size: 1.4rem;">📱</span>
+ <div>
+ <div style="font-weight: 700; font-size: 0.88rem; color: var(--text-main);">تطبيق حوزة أم البنين على هاتفك</div>
+ <div style="font-size: 0.78rem; color: var(--text-muted);">ثبّتي التطبيق للوصول المباشر للدروس والاستماع للمحاضرات</div>
+ </div>
+ </div>
+ <button type="button" id="btn-open-app-install-student" class="btn-primary" style="padding: 0.45rem 1rem; font-size: 0.82rem; border-radius: 20px; white-space: nowrap;">
+ 📲 تثبيت / تحميل التطبيق
+ </button>
  </div>
 
  <!-- Student Portal Navigation Tabs (Quick Switch) -->
@@ -433,6 +451,18 @@
  </p>
  <p style="font-size: 0.85rem; color: var(--text-muted); margin: -1rem 0 1.5rem;"> <span id="student-list-placement"></span></p>
 
+ <!-- Student Portal Navigation Subtabs: Exams vs Lectures -->
+ <div class="student-portal-subnav" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.35rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+ <button type="button" class="student-subtab-btn active" id="btn-subtab-exams" style="flex: 1; padding: 0.6rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: var(--primary-color); color: white; cursor: pointer; transition: all 0.2s;">
+ 📚 الامتحانات والاختبارات
+ </button>
+ <button type="button" class="student-subtab-btn" id="btn-subtab-lectures" style="flex: 1; padding: 0.6rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
+ 🎙️ المحاضرات والدروس الصوتية
+ </button>
+ </div>
+
+ <div id="student-portal-exams-section">
+
  <!-- Student Exam Search & Realtime Filter -->
  <div class="student-exam-search-box" style="margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
  <div style="display: flex; gap: 0.5rem; align-items: center; position: relative;">
@@ -504,6 +534,33 @@
  <h3 style="margin-top: 2rem; margin-bottom: 1rem; color: var(--primary-color);">الامتحانات المنجزة </h3>
  <div id="completed-exams-list-container" style="display: flex; flex-direction: column; gap: 1rem;">
  <!-- Renders dynamically -->
+ </div>
+ </div> <!-- /student-portal-exams-section -->
+
+ <!-- Student Lectures Section (Strictly Enrolled Stage) -->
+ <div id="student-portal-lectures-section" style="display: none;">
+ <div style="background: linear-gradient(135deg, rgba(27, 61, 140, 0.06), var(--card-bg)); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
+ <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+ <div>
+ <h3 style="margin: 0; color: var(--primary-color); font-size: 1.1rem; font-weight: 800;">🎙️ المحاضرات والشروحات الصوتية</h3>
+ <p style="margin: 0.3rem 0 0 0; font-size: 0.85rem; color: var(--text-muted);">تصفحي واستمعي لدروس مرحلتكِ الدراسية المعتمدة.</p>
+ </div>
+ <span id="student-lecture-stage-pill" style="background: var(--primary-light); color: var(--primary-color); font-weight: 800; font-size: 0.85rem; padding: 0.35rem 0.9rem; border-radius: 20px; border: 1px solid var(--border-color);">المرحلة</span>
+ </div>
+ <div style="margin-top: 0.75rem; padding: 0.6rem 0.8rem; background: rgba(245, 158, 11, 0.1); border-right: 4px solid var(--accent-gold); border-radius: 4px; font-size: 0.8rem; color: #92400e;">
+ 🔒 <strong>تنبيه شرعي ونظامي:</strong> البصمات الصوتية خاصة بطالبات وأستاذات الحوزة فقط. يُمنع منعاً باتاً تسجيلها أو مشاركتها خارج التطبيق أو تسميعها للرجال.
+ </div>
+ </div>
+
+ <!-- Subject Filter Pills for Lectures -->
+ <div id="student-lecture-subject-filters" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+ <button type="button" class="lecture-subject-pill active" data-subject="all">جميع المواد</button>
+ </div>
+
+ <!-- Dynamic Lectures List Container -->
+ <div id="student-lectures-container" style="display: flex; flex-direction: column; gap: 1rem;">
+ <p class="text-muted text-center" style="padding: 2rem 0;">جاري تحميل المحاضرات الخاصة بمرحلتكِ...</p>
+ </div>
  </div>
 
  <button type="button" id="student-logout-from-exams" class="btn-danger"
@@ -590,6 +647,10 @@
  <button id="tab-attendance-btn" class="tab-btn"
  style="font-weight:600; padding:6px 12px; border:none; background:none; border-radius:var(--radius-sm); cursor:pointer; transition:var(--transition); font-size:0.85rem;">
  سجل الحضور</button>
+ 
+ <button id="tab-lectures-btn" class="tab-btn"
+ style="font-weight:600; padding:6px 12px; border:none; background:none; border-radius:var(--radius-sm); cursor:pointer; transition:var(--transition); font-size:0.85rem;">
+ المحاضرات والدروس</button>
  
  <button id="tab-structure-btn" class="tab-btn"
  style="font-weight:600; padding:6px 12px; border:none; background:none; border-radius:var(--radius-sm); cursor:pointer; transition:var(--transition); font-size:0.85rem;">
@@ -1118,6 +1179,138 @@
  </div>
  </div>
 
+ <!-- Tab: Lectures Studio & Management -->
+ <div id="tab-lectures-content" style="display: none;">
+ <div class="form-card" style="margin-bottom: 1.5rem; border-top: 4px solid var(--primary-color);">
+ <div class="card-title">🎙️ استوديو تسجيل ونشر المحاضرات الصوتية وPDF</div>
+ <p class="text-muted" style="margin-top: -0.5rem; margin-bottom: 1.25rem; font-size: 0.9rem;">
+ انشري دروس ومحاضرات المراحل مع بصمة صوتية فائقة الوضوح وخفيفة التخزين (Opus) وملف ملخص بصيغة PDF.
+ </p>
+
+ <form id="form-publish-lecture" onsubmit="return false;">
+ <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1rem;">
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="lecture-target-stage" style="font-weight: 700;">المرحلة الدراسية المستهدفة *</label>
+ <select id="lecture-target-stage" class="text-input" required>
+ <option value="">اختر المرحلة الدراسية...</option>
+ <option value="المرحلة الأولى">المرحلة الأولى</option>
+ <option value="المرحلة الثانية">المرحلة الثانية</option>
+ <option value="المرحلة الثالثة">المرحلة الثالثة</option>
+ <option value="المرحلة الرابعة">المرحلة الرابعة</option>
+ <option value="المرحلة الخامسة">المرحلة الخامسة</option>
+ <option value="المرحلة السادسة">المرحلة السادسة</option>
+ </select>
+ </div>
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="lecture-target-section" style="font-weight: 700;">الشعبة (اختياري - اتركيه فارغاً للكل)</label>
+ <input type="text" id="lecture-target-section" class="text-input" placeholder="مثال: أ أو ب (أو فارغ لجميع الشعب)">
+ </div>
+ </div>
+
+ <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1rem;">
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="lecture-subject" style="font-weight: 700;">اسم المادة الدراسية *</label>
+ <input type="text" id="lecture-subject" list="lecture-subjects-list" class="text-input" placeholder="مثال: الفقه، العقائد، المنطق..." required>
+ <datalist id="lecture-subjects-list">
+ <option value="الفقه"></option>
+ <option value="العقائد"></option>
+ <option value="المنطق"></option>
+ <option value="الأخلاق"></option>
+ <option value="النحو الواضح"></option>
+ <option value="سيرة أهل البيت"></option>
+ <option value="التلاوة والتجويد"></option>
+ <option value="الخطابة الحسينية"></option>
+ </datalist>
+ </div>
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="lecture-title" style="font-weight: 700;">عنوان الدرس أو المحاضرة *</label>
+ <input type="text" id="lecture-title" class="text-input" placeholder="مثال: الدرس 1: أحكام الطهارة والوضوء" required>
+ </div>
+ </div>
+
+ <div class="form-group" style="margin-bottom: 1.25rem;">
+ <label for="lecture-desc" style="font-weight: 700;">وصف أو محاور المحاضرة</label>
+ <textarea id="lecture-desc" class="text-input" rows="2" placeholder="ملاحظات توضيحية أو أرقام الصفحات المطلوبة..."></textarea>
+ </div>
+
+ <!-- Voice Recording / Audio Box -->
+ <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
+ <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+ <label style="font-weight: 800; color: var(--primary-color); margin: 0;">🎙️ البصمة الصوتية للمحاضرة</label>
+ <span class="badge-elite" style="font-size: 0.75rem; padding: 0.2rem 0.6rem; background: #ecfdf5; color: #047857; border: 1px solid #10b981;">
+ ⚡ تقنية Opus 24kbps - توفير فائق للمساحة
+ </span>
+ </div>
+
+ <div class="voice-recorder-widget" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+ <button type="button" id="btn-record-voice-action" class="btn-primary" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.55rem 1.2rem; border-radius: 50px;">
+ <span id="record-mic-icon">🔴</span>
+ <span id="record-btn-text">بدء تسجيل بصمة صوتية</span>
+ </button>
+ <span id="record-timer-display" style="font-family: monospace; font-size: 1.1rem; font-weight: 800; color: #dc2626; display: none;">00:00</span>
+ <button type="button" id="btn-discard-voice" class="btn-secondary" style="display: none; padding: 0.45rem 0.9rem; font-size: 0.85rem; border-radius: 50px;">
+ إلغاء التسجيل ❌
+ </button>
+ </div>
+
+ <div id="recorded-preview-container" style="display: none; margin-top: 0.5rem; padding: 0.65rem; background: var(--card-bg); border-radius: 8px; border: 1px solid var(--border-color);">
+ <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+ <span style="font-size: 0.85rem; font-weight: 700; color: #059669;">✔️ تم تجهيز التسجيل الصوتي بنجاح</span>
+ <span id="recorded-file-size" style="font-size: 0.8rem; color: var(--text-muted);"></span>
+ </div>
+ <audio id="recorded-voice-preview" controls style="width: 100%; height: 40px; border-radius: 6px;"></audio>
+ </div>
+
+ <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+ <span style="font-size: 0.85rem; color: var(--text-muted);">أو اختاري ملفاً صوتياً جاهزاً من الجهاز:</span>
+ <input type="file" id="lecture-audio-upload-file" accept="audio/*" style="font-size: 0.85rem; max-width: 280px;">
+ </div>
+ </div>
+
+ <!-- PDF Attachment Box -->
+ <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
+ <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
+ <label style="font-weight: 800; color: var(--primary-color); margin: 0;">📄 ملخص أو كتاب الدرس (PDF)</label>
+ <span style="font-size: 0.78rem; color: var(--text-muted);">حد أقصى: 15 ميغابايت للحفاظ على السرعة</span>
+ </div>
+ <input type="file" id="lecture-pdf-upload-file" accept="application/pdf" class="form-control" style="width: 100%; padding: 0.45rem; background: var(--card-bg); font-size: 0.85rem;">
+ <div id="lecture-pdf-file-feedback" style="font-size: 0.82rem; margin-top: 0.4rem; color: var(--text-muted);"></div>
+ </div>
+
+ <div id="lecture-upload-status" style="display: none; padding: 0.75rem; border-radius: var(--radius-sm); margin-bottom: 1rem; font-size: 0.9rem; font-weight: 700;"></div>
+
+ <button type="button" id="btn-submit-lecture" class="btn-primary" style="width: 100%; padding: 0.8rem; font-size: 1rem; font-weight: 800; border-radius: var(--radius-sm); background: linear-gradient(135deg, #1b3d8c, #2563eb);">
+ 🚀 نشر المحاضرة والدرس الآن
+ </button>
+ </form>
+ </div>
+
+ <!-- Card: Current Lectures List -->
+ <div class="form-card" style="width: 100%;">
+ <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+ <div class="card-title" style="margin-bottom: 0;">📚 المحاضرات والدروس المنشورة</div>
+ <button type="button" id="btn-refresh-admin-lectures" class="btn-secondary" style="padding: 0.4rem 0.9rem; font-size: 0.85rem;">↺ تحديث القائمة</button>
+ </div>
+
+ <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;">
+ <select id="admin-lectures-filter-stage" class="form-control" style="width: auto; min-width: 160px; font-size: 0.85rem;">
+ <option value="">جميع المراحل</option>
+ <option value="المرحلة الأولى">المرحلة الأولى</option>
+ <option value="المرحلة الثانية">المرحلة الثانية</option>
+ <option value="المرحلة الثالثة">المرحلة الثالثة</option>
+ <option value="المرحلة الرابعة">المرحلة الرابعة</option>
+ <option value="المرحلة الخامسة">المرحلة الخامسة</option>
+ <option value="المرحلة السادسة">المرحلة السادسة</option>
+ </select>
+ <input type="text" id="admin-lectures-search-input" class="form-control" placeholder="ابحثي بالعنوان أو اسم المادة..." style="flex: 1; min-width: 200px; padding: 0.45rem 0.75rem; font-size: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--card-bg);">
+ </div>
+
+ <div id="admin-lectures-list-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
+ <p class="text-muted text-center" style="padding: 1.5rem 0;">جاري تحميل المحاضرات...</p>
+ </div>
+ </div>
+ </div>
+
  </div>
  </div>
 
@@ -1291,55 +1484,47 @@
  </p>
 
  <div style="display: flex; flex-direction: column; gap: 1rem;">
+ <!-- PWA Direct Install Card -->
+ <div id="apps-pwa-card"
+ style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(27, 61, 140, 0.05)); border: 1.5px solid #10b981; padding: 1rem; border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
+ <div style="display: flex; gap: 0.75rem; align-items: center;">
+ <div style="font-size: 2.2rem;">📱</div>
+ <div>
+ <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">التثبيت الفوري على الهاتف (PWA)</h4>
+ <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">تثبيت التطبيق على الشاشة الرئيسية بدون تحميل ملفات خارجية.</p>
+ </div>
+ </div>
+ <button type="button" id="btn-pwa-install-app" class="btn-primary"
+ style="background: #10b981; border-color: #10b981; padding: 0.5rem 1rem; font-size: 0.85rem; border-radius: 6px; white-space: nowrap; font-weight: 700;">
+ 📲 تثبيت فوري
+ </button>
+ </div>
+
  <!-- Android App -->
  <div
  style="background: rgba(27, 61, 140, 0.03); border: 1px solid var(--border-color); padding: 1rem; border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
  <div style="display: flex; gap: 0.75rem; align-items: center;">
- <div style="font-size: 2.2rem; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));"></div>
+ <div style="font-size: 2.2rem; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));">🤖</div>
  <div>
- <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">تطبيق
- الأندرويد (Android)</h4>
- <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">ملف APK مباشر للهواتف والأجهزة
- اللوحية.</p>
+ <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">تطبيق الأندرويد (Android APK)</h4>
+ <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">ملف APK مباشر للهواتف والأجهزة اللوحية.</p>
  </div>
  </div>
- <a href="#" class="btn-primary"
- style="padding: 0.4rem 0.8rem; font-size: 0.8rem; text-decoration: none; border-radius: 6px; white-space: nowrap;">تحميل
- APK </a>
- </div>
-
- <!-- Windows App -->
- <div
- style="background: rgba(27, 61, 140, 0.03); border: 1px solid var(--border-color); padding: 1rem; border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
- <div style="display: flex; gap: 0.75rem; align-items: center;">
- <div style="font-size: 2.2rem; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));"></div>
- <div>
- <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">تطبيق
- الويندوز (Windows)</h4>
- <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">نسخة أجهزة الكمبيوتر والمكتب
- بنظام Windows.</p>
- </div>
- </div>
- <a href="#" class="btn-primary"
- style="padding: 0.4rem 0.8rem; font-size: 0.8rem; text-decoration: none; border-radius: 6px; white-space: nowrap;">تحميل
- للكمبيوتر </a>
+ <a href="#" id="apps-android-download-btn" class="btn-primary"
+ style="padding: 0.5rem 1rem; font-size: 0.85rem; text-decoration: none; border-radius: 6px; white-space: nowrap;">تحميل APK مباشر ⬇️</a>
  </div>
 
  <!-- iOS App -->
  <div
  style="background: rgba(27, 61, 140, 0.03); border: 1px solid var(--border-color); padding: 1rem; border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
  <div style="display: flex; gap: 0.75rem; align-items: center;">
- <div style="font-size: 2.2rem; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));"></div>
+ <div style="font-size: 2.2rem;">🍎</div>
  <div>
- <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">تطبيق
- الآيفون (iOS / iPad)</h4>
- <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">نسخة أجهزة Apple الآيفون
- والآيباد.</p>
+ <h4 style="color: var(--text-main); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.2rem;">أجهزة الآيفون (iOS / iPad)</h4>
+ <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;" class="fluid-p max-text-width">من متصفح Safari: اضغطي زر المشاركة ثم "إضافة إلى الشاشة الرئيسية".</p>
  </div>
  </div>
- <a href="#" class="btn-secondary"
- style="padding: 0.4rem 0.8rem; font-size: 0.8rem; text-decoration: none; border-radius: 6px; white-space: nowrap; opacity: 0.7; cursor: not-allowed;">قريباً
- </a>
+ <span class="badge-elite" style="font-size: 0.75rem; padding: 0.3rem 0.6rem; white-space: nowrap;">عبر متصفح Safari</span>
  </div>
 
  <!-- Web App -->
