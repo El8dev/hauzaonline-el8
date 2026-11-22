@@ -1566,6 +1566,9 @@ class AppViewManager {
   initEventListeners() {
     this.initMobileNavigation();
     this.updateMobileNavActiveState();
+    this.initAppDownload();
+    this.initAdminLectures();
+    this.initStudentLectures();
 
     // التحكم بواجهة النخبة (Elite Galaxy Modal) - من قام بصنع التطبيق
     const eliteModal =
@@ -1812,6 +1815,8 @@ class AppViewManager {
       document.getElementById("tab-structure-content").style.display = "none";
       const tabAdminsContent = document.getElementById("tab-admins-content");
       if (tabAdminsContent) tabAdminsContent.style.display = "none";
+      const tabLecturesContent = document.getElementById("tab-lectures-content");
+      if (tabLecturesContent) tabLecturesContent.style.display = "none";
 
       // إظهار القسم النشط
       document.getElementById(activeTabId).style.display = "block";
@@ -1897,6 +1902,13 @@ class AppViewManager {
       ?.addEventListener("click", () => {
         switchAdminTab("tab-admins-content", "tab-admins-btn");
         this.loadAdminsList();
+      });
+
+    document
+      .getElementById("tab-lectures-btn")
+      ?.addEventListener("click", () => {
+        switchAdminTab("tab-lectures-content", "tab-lectures-btn");
+        this.loadAdminLectures();
       });
 
     document
@@ -5676,6 +5688,734 @@ class AppViewManager {
     // 9. بحث أسئلة ورقة الإجابة للمراجعة
     const detailsQInput = document.getElementById("details-questions-search");
     detailsQInput?.addEventListener("input", () => this.filterExamDetailsQuestions());
+  }
+
+  // ====================================================================
+  // APP DOWNLOAD & PWA INSTALLATION
+  // ====================================================================
+  initAppDownload() {
+    let deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      const pwaBtn = document.getElementById("btn-pwa-install-app");
+      if (pwaBtn) pwaBtn.style.display = "inline-block";
+    });
+
+    const openAppsModal = (e) => {
+      if (e) e.preventDefault();
+      const modal = document.getElementById("apps-modal");
+      if (modal) modal.style.display = "flex";
+    };
+
+    const headerDownloadBtn = document.getElementById("btn-download-app-header");
+    if (headerDownloadBtn) headerDownloadBtn.addEventListener("click", openAppsModal);
+
+    const studentBannerDownloadBtn = document.getElementById("btn-open-app-install-student");
+    if (studentBannerDownloadBtn) studentBannerDownloadBtn.addEventListener("click", openAppsModal);
+
+    const pwaActionBtn = document.getElementById("btn-pwa-install-app");
+    if (pwaActionBtn) {
+      pwaActionBtn.addEventListener("click", async () => {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          if (outcome === "accepted") {
+            this.showToast("تم تثبيت التطبيق بنجاح!", "success");
+          }
+          deferredPrompt = null;
+        } else {
+          this.showToast(
+            "لتثبيت التطبيق: افتحي خيارات المتصفح (⋮) ثم اضغطي 'تثبيت التطبيق' أو 'إضافة للشاشة الرئيسية'.",
+            "info",
+            5000
+          );
+        }
+      });
+    }
+
+    const androidDownloadBtn = document.getElementById("apps-android-download-btn");
+    if (androidDownloadBtn) {
+      androidDownloadBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        const supabase = window.getSupabaseClient();
+        if (supabase) {
+          const { data } = supabase.storage.from("app_releases").getPublicUrl("hauza-online.apk");
+          const dlUrl = data?.publicUrl || "https://github.com/El8dev/hauzaonline-el8/releases/latest";
+          window.open(dlUrl, "_blank");
+        } else {
+          window.open("https://github.com/El8dev/hauzaonline-el8/releases/latest", "_blank");
+        }
+      });
+    }
+  }
+
+  // ====================================================================
+  // ADMIN LECTURE STUDIO (OPUS @ 24KBPS & STRICT STORAGE OPTIMIZATION)
+  // ====================================================================
+  initAdminLectures() {
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let recordedBlob = null;
+    let recordTimerInterval = null;
+    let recordSeconds = 0;
+
+    const btnRecord = document.getElementById("btn-record-voice-action");
+    const timerDisplay = document.getElementById("record-timer-display");
+    const btnDiscard = document.getElementById("btn-discard-voice");
+    const previewContainer = document.getElementById("recorded-preview-container");
+    const voicePreview = document.getElementById("recorded-voice-preview");
+    const recordedSizeDisplay = document.getElementById("recorded-file-size");
+    const recordMicIcon = document.getElementById("record-mic-icon");
+    const recordBtnText = document.getElementById("record-btn-text");
+
+    const updateTimerText = () => {
+      const m = Math.floor(recordSeconds / 60).toString().padStart(2, "0");
+      const s = (recordSeconds % 60).toString().padStart(2, "0");
+      if (timerDisplay) timerDisplay.textContent = `${m}:${s}`;
+    };
+
+    const resetRecorder = () => {
+      if (recordTimerInterval) {
+        clearInterval(recordTimerInterval);
+        recordTimerInterval = null;
+      }
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        try { mediaRecorder.stop(); } catch (e) {}
+      }
+      mediaRecorder = null;
+      audioChunks = [];
+      recordedBlob = null;
+      recordSeconds = 0;
+      if (recordMicIcon) recordMicIcon.textContent = "🔴";
+      if (recordBtnText) recordBtnText.textContent = "بدء تسجيل بصمة صوتية";
+      if (btnRecord) btnRecord.classList.remove("recording-pulsing");
+      if (timerDisplay) timerDisplay.style.display = "none";
+      if (btnDiscard) btnDiscard.style.display = "none";
+      if (previewContainer) previewContainer.style.display = "none";
+      if (voicePreview) voicePreview.src = "";
+    };
+
+    if (btnDiscard) {
+      btnDiscard.addEventListener("click", () => {
+        resetRecorder();
+        this.showToast("تم إلغاء التسجيل الصوتي", "info");
+      });
+    }
+
+    if (btnRecord) {
+      btnRecord.addEventListener("click", async () => {
+        // If already recording -> STOP
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          clearInterval(recordTimerInterval);
+          if (btnRecord) btnRecord.classList.remove("recording-pulsing");
+          if (recordMicIcon) recordMicIcon.textContent = "⏹️";
+          if (recordBtnText) recordBtnText.textContent = "إعادة التسجيل";
+          return;
+        }
+
+        // Start new recording with Opus codec (24kbps)
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioChunks = [];
+          recordSeconds = 0;
+          updateTimerText();
+
+          let mimeType = "audio/webm;codecs=opus";
+          if (typeof MediaRecorder.isTypeSupported === "function") {
+            if (!MediaRecorder.isTypeSupported(mimeType)) {
+              if (MediaRecorder.isTypeSupported("audio/webm")) mimeType = "audio/webm";
+              else if (MediaRecorder.isTypeSupported("audio/mp4")) mimeType = "audio/mp4";
+              else mimeType = "";
+            }
+          }
+
+          const options = mimeType
+            ? { mimeType, audioBitsPerSecond: 24000 }
+            : { audioBitsPerSecond: 24000 };
+
+          mediaRecorder = new MediaRecorder(stream, options);
+
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) audioChunks.push(e.data);
+          };
+
+          mediaRecorder.onstop = () => {
+            const actualType = mimeType || "audio/webm";
+            recordedBlob = new Blob(audioChunks, { type: actualType });
+            const audioUrl = URL.createObjectURL(recordedBlob);
+            if (voicePreview) voicePreview.src = audioUrl;
+            if (recordedSizeDisplay) {
+              const kb = (recordedBlob.size / 1024).toFixed(1);
+              const mb = (recordedBlob.size / (1024 * 1024)).toFixed(2);
+              recordedSizeDisplay.textContent =
+                recordedBlob.size > 1024 * 1024 ? `الحجم: ${mb} ميغابايت` : `الحجم: ${kb} كيلوبايت`;
+            }
+            if (previewContainer) previewContainer.style.display = "block";
+            if (btnDiscard) btnDiscard.style.display = "inline-block";
+            stream.getTracks().forEach((t) => t.stop());
+          };
+
+          mediaRecorder.start(1000);
+          btnRecord.classList.add("recording-pulsing");
+          if (recordMicIcon) recordMicIcon.textContent = "⏹️";
+          if (recordBtnText) recordBtnText.textContent = "إيقاف وحفظ التسجيل";
+          if (timerDisplay) timerDisplay.style.display = "inline-block";
+          if (btnDiscard) btnDiscard.style.display = "inline-block";
+
+          recordTimerInterval = setInterval(() => {
+            recordSeconds++;
+            updateTimerText();
+          }, 1000);
+        } catch (err) {
+          console.error("Microphone access error:", err);
+          this.showToast("تعذر الوصول للميكروفون: تأكدي من منح الإذن للمتصفح", "error", 4000);
+        }
+      });
+    }
+
+    // PDF Validation (max 15MB)
+    const pdfInput = document.getElementById("lecture-pdf-upload-file");
+    const pdfFeedback = document.getElementById("lecture-pdf-file-feedback");
+    if (pdfInput) {
+      pdfInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) {
+          if (pdfFeedback) pdfFeedback.textContent = "";
+          return;
+        }
+        const maxBytes = 15 * 1024 * 1024;
+        const mb = (file.size / (1024 * 1024)).toFixed(2);
+        if (file.size > maxBytes) {
+          if (pdfFeedback) {
+            pdfFeedback.style.color = "#dc2626";
+            pdfFeedback.textContent = `❌ حجم الملف (${mb} ميغابايت) يتجاوز الحد الأقصى (15 ميغابايت).`;
+          }
+          pdfInput.value = "";
+        } else {
+          if (pdfFeedback) {
+            pdfFeedback.style.color = "#059669";
+            pdfFeedback.textContent = `✔️ الملف جاهز: ${file.name} (${mb} ميغابايت)`;
+          }
+        }
+      });
+    }
+
+    // Submit Lecture
+    const submitBtn = document.getElementById("btn-submit-lecture");
+    if (submitBtn) {
+      submitBtn.addEventListener("click", async () => {
+        const stage = document.getElementById("lecture-target-stage")?.value?.trim();
+        const section = document.getElementById("lecture-target-section")?.value?.trim() || null;
+        const subject = document.getElementById("lecture-subject")?.value?.trim();
+        const title = document.getElementById("lecture-title")?.value?.trim();
+        const desc = document.getElementById("lecture-desc")?.value?.trim() || "";
+
+        if (!stage) {
+          this.showToast("يرجى اختيار المرحلة الدراسية المستهدفة", "error");
+          return;
+        }
+        if (!subject) {
+          this.showToast("يرجى إدخال اسم المادة الدراسية", "error");
+          return;
+        }
+        if (!title) {
+          this.showToast("يرجى كتابة عنوان الدرس أو المحاضرة", "error");
+          return;
+        }
+
+        const uploadAudioInput = document.getElementById("lecture-audio-upload-file");
+        const uploadedAudioFile = uploadAudioInput?.files?.[0];
+        const pdfFile = pdfInput?.files?.[0];
+
+        if (!recordedBlob && !uploadedAudioFile && !pdfFile) {
+          this.showToast("يرجى تسجيل بصمة صوتية أو إرفاق ملف صوتي أو PDF للدرس", "error");
+          return;
+        }
+
+        const supabase = window.getSupabaseClient();
+        if (!supabase) {
+          this.showToast("خطأ: تعذر الاتصال بالسيرفر", "error");
+          return;
+        }
+
+        this.showLoading();
+        submitBtn.disabled = true;
+        submitBtn.textContent = "جاري رفع الملفات ونشر المحاضرة...";
+
+        try {
+          let audioPath = null;
+          let audioDuration = recordSeconds;
+          let audioSize = 0;
+
+          if (recordedBlob) {
+            const ext = recordedBlob.type.includes("mp4") ? "m4a" : "opus";
+            const filename = `audio/${Date.now()}_voice.${ext}`;
+            const { error: upErr } = await supabase.storage
+              .from("lectures_media")
+              .upload(filename, recordedBlob, { contentType: recordedBlob.type || "audio/webm", upsert: true });
+            if (upErr) throw upErr;
+            audioPath = filename;
+            audioSize = recordedBlob.size;
+          } else if (uploadedAudioFile) {
+            const cleanName = uploadedAudioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            const filename = `audio/${Date.now()}_${cleanName}`;
+            const { error: upErr } = await supabase.storage
+              .from("lectures_media")
+              .upload(filename, uploadedAudioFile, { contentType: uploadedAudioFile.type || "audio/mpeg", upsert: true });
+            if (upErr) throw upErr;
+            audioPath = filename;
+            audioSize = uploadedAudioFile.size;
+          }
+
+          let pdfPath = null;
+          let pdfName = null;
+          let pdfSize = 0;
+          if (pdfFile) {
+            const cleanName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            const filename = `pdf/${Date.now()}_${cleanName}`;
+            const { error: upErr } = await supabase.storage
+              .from("lectures_media")
+              .upload(filename, pdfFile, { contentType: "application/pdf", upsert: true });
+            if (upErr) throw upErr;
+            pdfPath = filename;
+            pdfName = pdfFile.name;
+            pdfSize = pdfFile.size;
+          }
+
+          const { error: insErr } = await supabase.from("class_lectures").insert([{
+            stage,
+            section,
+            subject,
+            title,
+            description: desc,
+            audio_path: audioPath,
+            audio_duration: audioDuration,
+            audio_size: audioSize,
+            pdf_path: pdfPath,
+            pdf_name: pdfName,
+            pdf_size: pdfSize,
+            created_by: this.currentUserId || "المشرف"
+          }]);
+
+          if (insErr) throw insErr;
+
+          this.showToast(`تم نشر المحاضرة بنجاح لطالبات ${stage}`, "success", 4000);
+          document.getElementById("form-publish-lecture")?.reset();
+          resetRecorder();
+          if (pdfFeedback) pdfFeedback.textContent = "";
+          await this.loadAdminLectures();
+        } catch (e) {
+          console.error("Lecture publish error:", e);
+          this.showToast("خطأ أثناء النشر: " + (e.message || e), "error", 5000);
+        } finally {
+          this.hideLoading();
+          submitBtn.disabled = false;
+          submitBtn.textContent = "🚀 نشر المحاضرة والدرس الآن";
+        }
+      });
+    }
+
+    document.getElementById("btn-refresh-admin-lectures")?.addEventListener("click", () => this.loadAdminLectures());
+    document.getElementById("admin-lectures-filter-stage")?.addEventListener("change", () => this.filterAdminLectures());
+    document.getElementById("admin-lectures-search-input")?.addEventListener("input", () => this.filterAdminLectures());
+  }
+
+  async loadAdminLectures() {
+    const container = document.getElementById("admin-lectures-list-container");
+    if (!container) return;
+    const supabase = window.getSupabaseClient();
+    if (!supabase) return;
+
+    container.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">جاري تحميل المحاضرات...</p>`;
+
+    try {
+      const { data, error } = await supabase
+        .from("class_lectures")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      this._adminLecturesCache = data || [];
+      this.filterAdminLectures();
+    } catch (e) {
+      console.error("Failed to load admin lectures:", e);
+      container.innerHTML = `<p class="text-danger text-center" style="padding: 1rem 0;">تعذر تحميل المحاضرات: ${e.message || e}</p>`;
+    }
+  }
+
+  filterAdminLectures() {
+    const container = document.getElementById("admin-lectures-list-container");
+    if (!container || !this._adminLecturesCache) return;
+
+    const stageFilter = document.getElementById("admin-lectures-filter-stage")?.value || "";
+    const query = document.getElementById("admin-lectures-search-input")?.value?.trim()?.toLowerCase() || "";
+
+    const filtered = this._adminLecturesCache.filter((l) => {
+      if (stageFilter && l.stage !== stageFilter) return false;
+      if (query) {
+        const t = (l.title || "").toLowerCase();
+        const s = (l.subject || "").toLowerCase();
+        const d = (l.description || "").toLowerCase();
+        if (!t.includes(query) && !s.includes(query) && !d.includes(query)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا توجد محاضرات تطابق التصفية الحالية.</p>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map((l) => {
+      const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
+      const hasAudio = !!l.audio_path;
+      const hasPdf = !!l.pdf_path;
+      const audioKb = l.audio_size ? (l.audio_size / 1024).toFixed(0) : 0;
+      const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
+
+      return `
+        <div class="lecture-card" data-lecture-id="${l.id}">
+          <div class="lecture-card-header">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="lecture-subject-tag">${escapeHtml(l.subject)}</span>
+              <span style="font-weight: 800; font-size: 0.95rem; color: var(--text-main);">${escapeHtml(l.title)}</span>
+              <span style="font-size: 0.8rem; color: var(--text-muted); background: var(--bg-hover); padding: 2px 8px; border-radius: 10px;">${escapeHtml(l.stage)}${l.section ? ` / شعبة ${escapeHtml(l.section)}` : ""}</span>
+            </div>
+            <button type="button" class="btn-danger btn-delete-lecture" data-id="${l.id}" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 6px;">حذف 🗑️</button>
+          </div>
+          ${l.description ? `<p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.4rem 0;">${escapeHtml(l.description)}</p>` : ""}
+          <div style="display: flex; gap: 1rem; align-items: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; flex-wrap: wrap;">
+            <span>📅 ${createdDate}</span>
+            ${hasAudio ? `<span>🎙️ بصمة صوتية (${audioKb} KB)</span>` : ""}
+            ${hasPdf ? `<span>📄 ملخص PDF (${pdfMb} MB)</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll(".btn-delete-lecture").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        const id = e.target.dataset.id;
+        if (!confirm("هل أنت متأكد من رغبتك بحذف هذه المحاضرة؟")) return;
+        await this.deleteLecture(id);
+      });
+    });
+  }
+
+  async deleteLecture(id) {
+    const supabase = window.getSupabaseClient();
+    if (!supabase) return;
+    this.showLoading();
+    try {
+      const lecture = this._adminLecturesCache?.find((l) => l.id === id);
+      if (lecture) {
+        if (lecture.audio_path) await supabase.storage.from("lectures_media").remove([lecture.audio_path]);
+        if (lecture.pdf_path) await supabase.storage.from("lectures_media").remove([lecture.pdf_path]);
+      }
+      const { error } = await supabase.from("class_lectures").delete().eq("id", id);
+      if (error) throw error;
+      this.showToast("تم حذف المحاضرة بنجاح", "success");
+      await this.loadAdminLectures();
+    } catch (e) {
+      this.showToast("خطأ أثناء الحذف: " + (e.message || e), "error");
+    } finally {
+      this.hideLoading();
+    }
+  }
+
+  // ====================================================================
+  // STUDENT LECTURE HUB & ANTI-SHARING AUDIO PLAYER (STRICT STAGE ISOLATION)
+  // ====================================================================
+  initStudentLectures() {
+    const btnExams = document.getElementById("btn-subtab-exams");
+    const btnLectures = document.getElementById("btn-subtab-lectures");
+    const examsSection = document.getElementById("student-portal-exams-section");
+    const lecturesSection = document.getElementById("student-portal-lectures-section");
+
+    if (btnExams && btnLectures) {
+      btnExams.addEventListener("click", () => {
+        btnExams.classList.add("active");
+        btnExams.style.background = "var(--primary-color)";
+        btnExams.style.color = "white";
+
+        btnLectures.classList.remove("active");
+        btnLectures.style.background = "transparent";
+        btnLectures.style.color = "var(--text-main)";
+
+        if (examsSection) examsSection.style.display = "block";
+        if (lecturesSection) lecturesSection.style.display = "none";
+      });
+
+      btnLectures.addEventListener("click", async () => {
+        btnLectures.classList.add("active");
+        btnLectures.style.background = "var(--primary-color)";
+        btnLectures.style.color = "white";
+
+        btnExams.classList.remove("active");
+        btnExams.style.background = "transparent";
+        btnExams.style.color = "var(--text-main)";
+
+        if (examsSection) examsSection.style.display = "none";
+        if (lecturesSection) lecturesSection.style.display = "block";
+
+        await this.loadStudentLectures();
+      });
+    }
+  }
+
+  async loadStudentLectures() {
+    if (!this.currentStudent) return;
+    const container = document.getElementById("student-lectures-container");
+    const stagePill = document.getElementById("student-lecture-stage-pill");
+    if (!container) return;
+
+    const studentStage = this.currentStudent.stage;
+    if (stagePill) stagePill.textContent = studentStage || "المرحلة الدراسية";
+
+    container.innerHTML = `<p class="text-muted text-center" style="padding: 2rem 0;">جاري تحميل المحاضرات الخاصة بمرحلتكِ...</p>`;
+
+    const supabase = window.getSupabaseClient();
+    if (!supabase) return;
+
+    try {
+      let lectures = [];
+      const { data: rpcData, error: rpcErr } = await supabase.rpc("rpc_get_student_lectures", {
+        p_member_number: this.currentStudent.memberNumber,
+        p_student_name: this.currentStudent.studentName
+      });
+
+      if (!rpcErr && Array.isArray(rpcData)) {
+        lectures = rpcData;
+      } else {
+        const { data: queryData, error: qErr } = await supabase
+          .from("class_lectures")
+          .select("*")
+          .eq("stage", studentStage)
+          .order("created_at", { ascending: false });
+        if (qErr) throw qErr;
+        lectures = queryData || [];
+      }
+
+      this._studentLecturesCache = lectures;
+      this.renderStudentLectures(lectures);
+    } catch (e) {
+      console.error("Student lectures fetch failed:", e);
+      container.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا توجد محاضرات متاحة حالياً لمرحلتكِ الدراسية.</p>`;
+    }
+  }
+
+  renderStudentLectures(lectures) {
+    const container = document.getElementById("student-lectures-container");
+    const filtersContainer = document.getElementById("student-lecture-subject-filters");
+    if (!container) return;
+
+    if (!lectures || lectures.length === 0) {
+      container.innerHTML = `<p class="text-muted text-center" style="padding: 2rem 0;">لا توجد محاضرات منشورة لمرحلتكِ حالياً.</p>`;
+      return;
+    }
+
+    if (filtersContainer) {
+      const subjects = ["all", ...new Set(lectures.map((l) => l.subject).filter(Boolean))];
+      filtersContainer.innerHTML = subjects.map((s) => `
+        <button type="button" class="lecture-subject-pill ${s === "all" ? "active" : ""}" data-subject="${escapeHtml(s)}">
+          ${s === "all" ? "جميع المواد" : escapeHtml(s)}
+        </button>
+      `).join("");
+
+      filtersContainer.querySelectorAll(".lecture-subject-pill").forEach((pill) => {
+        pill.addEventListener("click", (e) => {
+          filtersContainer.querySelectorAll(".lecture-subject-pill").forEach((p) => p.classList.remove("active"));
+          e.target.classList.add("active");
+          const selected = e.target.dataset.subject;
+          const filtered = selected === "all" ? lectures : lectures.filter((l) => l.subject === selected);
+          this.renderStudentLecturesList(filtered);
+        });
+      });
+    }
+
+    this.renderStudentLecturesList(lectures);
+  }
+
+  renderStudentLecturesList(lectures) {
+    const container = document.getElementById("student-lectures-container");
+    if (!container) return;
+
+    container.innerHTML = lectures.map((l) => {
+      const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
+      const hasAudio = !!l.audio_path;
+      const hasPdf = !!l.pdf_path;
+      const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
+
+      return `
+        <div class="lecture-card" data-lecture-id="${l.id}">
+          <div class="lecture-card-header">
+            <div>
+              <span class="lecture-subject-tag">${escapeHtml(l.subject)}</span>
+              <h3 style="margin: 0.4rem 0 0.2rem 0; font-size: 1.05rem; font-weight: 800; color: var(--text-main);">${escapeHtml(l.title)}</h3>
+              <span style="font-size: 0.78rem; color: var(--text-muted);">📅 تاريخ النشر: ${createdDate}</span>
+            </div>
+          </div>
+
+          ${l.description ? `<p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.6; margin: 0.4rem 0 0.8rem 0;">${escapeHtml(l.description)}</p>` : ""}
+
+          ${hasAudio ? `
+            <!-- Protected In-App Audio Player (Anti-Sharing) -->
+            <div class="custom-voice-player" oncontextmenu="return false;" ondragstart="return false;" data-audio-path="${escapeHtml(l.audio_path)}">
+              <div class="voice-controls-row">
+                <button type="button" class="voice-play-btn" aria-label="تشغيل المحاضرة">
+                  <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                  <svg class="icon-pause" style="display:none;" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                </button>
+                <div class="voice-progress-box">
+                  <div class="voice-progress-track">
+                    <div class="voice-progress-fill"></div>
+                  </div>
+                  <div class="voice-time-row">
+                    <span class="voice-time-current">00:00</span>
+                    <span class="voice-time-total">${l.audio_duration ? `${Math.floor(l.audio_duration / 60).toString().padStart(2, "0")}:${(l.audio_duration % 60).toString().padStart(2, "0")}` : "--:--"}</span>
+                  </div>
+                </div>
+                <button type="button" class="voice-speed-pill" title="تغيير سرعة الصوت">1x</button>
+              </div>
+              <div class="voice-protection-note">
+                🔒 بصمة صوتية تعليمية خاصة بحوزة أم البنين - لا يجوز شرعاً أو نظاماً مشاركتها خارج التطبيق
+              </div>
+              <audio class="voice-hidden-audio" preload="none" controlsList="nodownload noplaybackrate"></audio>
+            </div>
+          ` : ""}
+
+          ${hasPdf ? `
+            <div style="margin-top: 0.75rem;">
+              <button type="button" class="btn-pdf-attachment" data-pdf-path="${escapeHtml(l.pdf_path)}">
+                📄 فتح ملخص الدرس (PDF) <span style="opacity: 0.75; font-size: 0.75rem;">(${pdfMb} MB)</span>
+              </button>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }).join("");
+
+    // Bind protected audio players
+    container.querySelectorAll(".custom-voice-player").forEach((playerEl) => {
+      const playBtn = playerEl.querySelector(".voice-play-btn");
+      const playIcon = playerEl.querySelector(".icon-play");
+      const pauseIcon = playerEl.querySelector(".icon-pause");
+      const track = playerEl.querySelector(".voice-progress-track");
+      const fill = playerEl.querySelector(".voice-progress-fill");
+      const currentText = playerEl.querySelector(".voice-time-current");
+      const totalText = playerEl.querySelector(".voice-time-total");
+      const speedBtn = playerEl.querySelector(".voice-speed-pill");
+      const audio = playerEl.querySelector(".voice-hidden-audio");
+      const audioPath = playerEl.dataset.audioPath;
+
+      let isLoaded = false;
+      const speeds = [1, 1.25, 1.5, 2];
+      let speedIdx = 0;
+
+      const formatTime = (sec) => {
+        const m = Math.floor(sec / 60).toString().padStart(2, "0");
+        const s = Math.floor(sec % 60).toString().padStart(2, "0");
+        return `${m}:${s}`;
+      };
+
+      speedBtn?.addEventListener("click", () => {
+        speedIdx = (speedIdx + 1) % speeds.length;
+        const newSpeed = speeds[speedIdx];
+        audio.playbackRate = newSpeed;
+        speedBtn.textContent = `${newSpeed}x`;
+      });
+
+      playBtn?.addEventListener("click", async () => {
+        document.querySelectorAll(".voice-hidden-audio").forEach((otherAudio) => {
+          if (otherAudio !== audio && !otherAudio.paused) {
+            otherAudio.pause();
+            const otherParent = otherAudio.closest(".custom-voice-player");
+            if (otherParent) {
+              otherParent.querySelector(".icon-play").style.display = "block";
+              otherParent.querySelector(".icon-pause").style.display = "none";
+            }
+          }
+        });
+
+        if (audio.paused) {
+          if (!isLoaded) {
+            playBtn.style.opacity = "0.6";
+            const supabase = window.getSupabaseClient();
+            if (supabase) {
+              const { data, error } = await supabase.storage
+                .from("lectures_media")
+                .createSignedUrl(audioPath, 300);
+              if (!error && data?.signedUrl) {
+                audio.src = data.signedUrl;
+                isLoaded = true;
+              } else {
+                const { data: pubData } = supabase.storage.from("lectures_media").getPublicUrl(audioPath);
+                audio.src = pubData?.publicUrl || "";
+                isLoaded = true;
+              }
+            }
+            playBtn.style.opacity = "1";
+          }
+          audio.play();
+          playIcon.style.display = "none";
+          pauseIcon.style.display = "block";
+        } else {
+          audio.pause();
+          playIcon.style.display = "block";
+          pauseIcon.style.display = "none";
+        }
+      });
+
+      audio.addEventListener("timeupdate", () => {
+        if (audio.duration) {
+          const pct = (audio.currentTime / audio.duration) * 100;
+          fill.style.width = `${pct}%`;
+          currentText.textContent = formatTime(audio.currentTime);
+          totalText.textContent = formatTime(audio.duration);
+        }
+      });
+
+      audio.addEventListener("ended", () => {
+        playIcon.style.display = "block";
+        pauseIcon.style.display = "none";
+        fill.style.width = "0%";
+        currentText.textContent = "00:00";
+      });
+
+      track?.addEventListener("click", (e) => {
+        if (!audio.duration) return;
+        const rect = track.getBoundingClientRect();
+        const clickX = rect.right - e.clientX;
+        const pct = Math.max(0, Math.min(1, clickX / rect.width));
+        audio.currentTime = pct * audio.duration;
+      });
+    });
+
+    // Bind PDF buttons with signed URL
+    container.querySelectorAll(".btn-pdf-attachment").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        const pdfPath = e.currentTarget.dataset.pdfPath;
+        const supabase = window.getSupabaseClient();
+        if (!supabase || !pdfPath) return;
+
+        this.showToast("جاري فتح ملخص الدرس...", "info");
+        try {
+          const { data, error } = await supabase.storage
+            .from("lectures_media")
+            .createSignedUrl(pdfPath, 300);
+          if (!error && data?.signedUrl) {
+            window.open(data.signedUrl, "_blank");
+          } else {
+            const { data: pubData } = supabase.storage.from("lectures_media").getPublicUrl(pdfPath);
+            window.open(pubData?.publicUrl || "", "_blank");
+          }
+        } catch (err) {
+          this.showToast("تعذر فتح ملف PDF: " + err.message, "error");
+        }
+      });
+    });
   }
 }
 
