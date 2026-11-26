@@ -273,57 +273,26 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.delete_admin(uuid) TO authenticated;
 
--- 10. إنشاء الحسابين mana1 و mana2 تلقائياً بكلمة مرور 123aaa ورتبة admin
+-- 10. ربط حسابي mana1 و mana2 إن كانا منشأين مسبقاً في auth.users دون تخزين أو إعادة تعيين أي كلمات مرور نصية في الكود
+-- ملاحظة أمنية: أنشئ الحسابات أو غيّر كلمات المرور من لوحة Supabase Auth أو عبر دالة create_admin() فقط.
 DO $$
 DECLARE
     v_id1 UUID;
     v_id2 UUID;
 BEGIN
-    -- حساب mana1
     SELECT id INTO v_id1 FROM auth.users WHERE lower(email) = 'mana1@hawza.local' LIMIT 1;
-    IF v_id1 IS NULL THEN
-        v_id1 := gen_random_uuid();
-        INSERT INTO auth.users (
-            instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-            raw_app_meta_data, raw_user_meta_data, created_at, updated_at
-        ) VALUES (
-            '00000000-0000-0000-0000-000000000000', v_id1, 'authenticated', 'authenticated',
-            'mana1@hawza.local', crypt('123aaa', gen_salt('bf')), now(),
-            '{"provider":"email","providers":["email"]}', '{}', now(), now()
-        );
-    ELSE
-        UPDATE auth.users 
-        SET encrypted_password = crypt('123aaa', gen_salt('bf')), 
-            email_confirmed_at = coalesce(email_confirmed_at, now()),
-            updated_at = now() 
-        WHERE id = v_id1;
+    IF v_id1 IS NOT NULL THEN
+        INSERT INTO public.admins (user_id, email, role)
+        VALUES (v_id1, 'mana1@hawza.local', 'admin')
+        ON CONFLICT (user_id) DO UPDATE SET role = 'admin', email = 'mana1@hawza.local';
     END IF;
-    INSERT INTO public.admins (user_id, email, role)
-    VALUES (v_id1, 'mana1@hawza.local', 'admin')
-    ON CONFLICT (user_id) DO UPDATE SET role = 'admin', email = 'mana1@hawza.local';
 
-    -- حساب mana2
     SELECT id INTO v_id2 FROM auth.users WHERE lower(email) = 'mana2@hawza.local' LIMIT 1;
-    IF v_id2 IS NULL THEN
-        v_id2 := gen_random_uuid();
-        INSERT INTO auth.users (
-            instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-            raw_app_meta_data, raw_user_meta_data, created_at, updated_at
-        ) VALUES (
-            '00000000-0000-0000-0000-000000000000', v_id2, 'authenticated', 'authenticated',
-            'mana2@hawza.local', crypt('123aaa', gen_salt('bf')), now(),
-            '{"provider":"email","providers":["email"]}', '{}', now(), now()
-        );
-    ELSE
-        UPDATE auth.users 
-        SET encrypted_password = crypt('123aaa', gen_salt('bf')), 
-            email_confirmed_at = coalesce(email_confirmed_at, now()),
-            updated_at = now() 
-        WHERE id = v_id2;
+    IF v_id2 IS NOT NULL THEN
+        INSERT INTO public.admins (user_id, email, role)
+        VALUES (v_id2, 'mana2@hawza.local', 'admin')
+        ON CONFLICT (user_id) DO UPDATE SET role = 'admin', email = 'mana2@hawza.local';
     END IF;
-    INSERT INTO public.admins (user_id, email, role)
-    VALUES (v_id2, 'mana2@hawza.local', 'admin')
-    ON CONFLICT (user_id) DO UPDATE SET role = 'admin', email = 'mana2@hawza.local';
 END $$;
 
 -- 11. الاستعلام النهائي للتأكيد

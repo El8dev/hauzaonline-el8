@@ -48,7 +48,7 @@ CREATE POLICY "lectures_admin_all" ON public.class_lectures
     WITH CHECK (public.is_admin());
 
 -- 2. دالة أمنية لاسترجاع المحاضرات الخاصة بمرحلة الطالبة حصراً (Strict Stage Isolation)
--- الطالبة تمرر رقمها الحوزوي واسمها، وتقوم الدالة بالتحقق واسترجاع دروس مرحلتها فقط
+-- الطالبة تمرر رقمها الحوزوي واسمها، وتقوم الدالة بالتحقق من تطابق الاسم والرقم معاً قبل إرجاع دروس مرحلتها فقط
 CREATE OR REPLACE FUNCTION public.rpc_get_student_lectures(
     p_member_number INT,
     p_student_name TEXT
@@ -60,26 +60,84 @@ SET search_path = public, auth
 AS $$
 DECLARE
     v_student public.students%ROWTYPE;
-    v_clean_name TEXT;
+    v_norm_input TEXT;
+    v_words TEXT[];
+    v_db_norm TEXT;
+    v_db_full TEXT;
+    v_db_words TEXT[];
+    v_matched BOOLEAN := false;
 BEGIN
     IF p_member_number IS NULL OR p_student_name IS NULL THEN
         RETURN;
     END IF;
 
-    -- تنظيف الاسم المدخل
-    v_clean_name := trim(regexp_replace(p_student_name, '\s+', ' ', 'g'));
-    IF v_clean_name = '' THEN
+    -- توحيد وتنظيف الاسم المدخل (الزخرفة، التشكيل، الهمزات، الياء، التاء المربوطة، المسافات)
+    v_norm_input := lower(translate(
+        btrim(regexp_replace(
+            regexp_replace(
+                regexp_replace(
+                    normalize(coalesce(p_student_name, ''), NFKC),
+                    '[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]', '', 'g'
+                ),
+                '[^\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5A-Za-z[:space:]]', ' ', 'g'
+            ),
+            '\s+', ' ', 'g'
+        )),
+        'أإآىیکھة', 'اااييكهه'
+    ));
+
+    IF v_norm_input = '' THEN
         RETURN;
     END IF;
+    v_words := string_to_array(v_norm_input, ' ');
 
-    -- التحقق من الطالبة بالرقم الحوزوي أو رقم العضوية
-    SELECT * INTO v_student
-    FROM public.students
-    WHERE (member_number = p_member_number OR hawza_number = p_member_number)
-      AND (status = 'approved' OR status IS NULL)
-    LIMIT 1;
+    -- التحقق من الطالبة بتطابق الرقم الحوزوي والاسم معاً (منع تعداد بيانات المراحل عبر تخمين الأرقام)
+    FOR v_student IN
+        SELECT *
+        FROM public.students
+        WHERE (member_number = p_member_number OR hawza_number = p_member_number)
+          AND (status = 'approved' OR status IS NULL)
+        ORDER BY created_at
+    LOOP
+        v_db_norm := lower(translate(
+            btrim(regexp_replace(
+                regexp_replace(
+                    regexp_replace(
+                        normalize(coalesce(v_student.student_name, ''), NFKC),
+                        '[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]', '', 'g'
+                    ),
+                    '[^\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5A-Za-z[:space:]]', ' ', 'g'
+                ),
+                '\s+', ' ', 'g'
+            )),
+            'أإآىیکھة', 'اااييكهه'
+        ));
+        v_db_full := lower(translate(
+            btrim(regexp_replace(
+                regexp_replace(
+                    regexp_replace(
+                        normalize(coalesce(v_student.student_name, '') || ' ' || coalesce(v_student.surname, ''), NFKC),
+                        '[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]', '', 'g'
+                    ),
+                    '[^\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06D5A-Za-z[:space:]]', ' ', 'g'
+                ),
+                '\s+', ' ', 'g'
+            )),
+            'أإآىیکھة', 'اااييكهه'
+        ));
+        v_db_words := string_to_array(v_db_norm, ' ');
 
-    IF NOT FOUND THEN
+        IF v_db_norm <> '' AND (
+            v_db_norm = v_norm_input
+            OR v_db_full = v_norm_input
+            OR (coalesce(array_length(v_words, 1), 0) >= 2 AND coalesce(array_length(v_db_words, 1), 0) >= 2 AND v_words[1] = v_db_words[1] AND v_words[2] = v_db_words[2])
+        ) THEN
+            v_matched := true;
+            EXIT;
+        END IF;
+    END LOOP;
+
+    IF NOT v_matched THEN
         RETURN;
     END IF;
 
@@ -142,6 +200,7 @@ CREATE POLICY "lectures_storage_admin_all" ON storage.objects
     WITH CHECK (bucket_id = 'lectures_media' AND public.is_admin());
 
 -- الطالبات والمستخدمون: توليد روابط موقوتة للقراءة فقط
+-- ملاحظة أمنية: لإلغاء صلاحية anon هنا كلياً يُنصح مستقبلاً بنقل createSignedUrl إلى Supabase Edge Function
 CREATE POLICY "lectures_storage_read" ON storage.objects
     FOR SELECT TO anon, authenticated
     USING (bucket_id = 'lectures_media');

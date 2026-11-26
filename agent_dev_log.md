@@ -2,6 +2,21 @@
 
 ## Summary of Recent Changes
 
+### Date: 2026-11-27 (Security Hardening + Mobile & Non-Standard Display Responsiveness)
+- **Goal**:
+  - Fix SQL/auth and XSS security flaws alongside mobile WebView, foldable, ultra-narrow (`< 360px`), and short-landscape display issues.
+- **Key Actions & Outputs**:
+  1. **Security Hardening ([supabase_lectures.sql](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/supabase_lectures.sql), [supabase_rbac_admins.sql](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/supabase_rbac_admins.sql), [src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js))**:
+     - Tightened `rpc_get_student_lectures` to require Arabic-normalized name matching (`student_name` / `student_name || surname` / first+father words) in addition to `member_number`/`hawza_number`, preventing sequential ID enumeration across stages.
+     - Removed plaintext `'123aaa'` password creation/resets for `mana1`/`mana2` from `supabase_rbac_admins.sql`.
+     - Escaped dynamic admin emails, IDs, and error strings in `innerHTML` templates using `escapeHtml()`.
+  2. **Mobile & Non-Standard Display Fixes ([index.html](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/index.html), [style.css](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/style.css))**:
+     - Fixed malformed inline `max-` / `max- padding: 0` styles on `#apps-modal`, `#pending-profile-modal`, and `#student-profile-modal`, plus `#pp-avatar` sizing (`80x80`, `flex-shrink: 0`).
+     - Replaced `minmax(250px, 1fr)` and rigid pixel `min-width` styles with `min(..., 100%)` guards so `< 340px` foldable cover screens never overflow.
+     - Switched `html`/`body` from `overflow-x: hidden` to `overflow-x: clip`, switched `background-attachment` to `scroll` on mobile/touch, upgraded `100vh`/`88vh`/`90vh` to `dvh` fallbacks, added horizontal `safe-area-inset-left/right` padding, expanded `.voice-progress-track` touch target to `44px`, scoped `< 480px` button rules, and added breakpoints for tablets/unfolded foldables (`600px–768px`), ultra-narrow (`<= 360px`), and short landscape (`max-height: 500px`).
+
+---
+
 ### Date: 2026-11-27 (30+ Minute Audio Hardening & 50 MB File Limit Expansion — Approach A)
 - **Goal**:
   - Support 30+ minute audio recordings/uploads reliably and allow larger PDF/audio files up to the 50 MB Supabase `lectures_media` bucket ceiling.

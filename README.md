@@ -27,7 +27,7 @@ The codebase strictly adheres to Clean Architecture principles, ensuring the bus
 - **Concrete Implementations:** Swappable Supabase adapters allowing the backend to be entirely replaced without touching frontend logic.
 
 ### 3. State-of-the-Art (SOTA) Mobile-First & Web UX Engineering
-- **Dual Responsive Shell:** Seamlessly transitions between an enterprise desktop web dashboard (`> 768px`) and a native-feeling mobile app shell (`<= 768px`) packaged via Capacitor for Android.
+- **Dual Responsive Shell:** Seamlessly transitions between an enterprise desktop web dashboard (`> 768px`), tablets/foldables, short-landscape phones, ultra-narrow (`<= 360px`) screens, and a native-feeling mobile app shell (`<= 768px`) packaged via Capacitor for Android with dynamic viewport (`dvh`) and full 4-edge `safe-area-inset` support.
 - **Dual-Role Thumb-Zone Bottom Navigation:** Dedicated context-aware mobile bottom bar (`#mobile-bottom-nav`) that automatically swaps views:
   - **Student / Public Role:** Instant single-tap routing between Home (الرئيسية), My Exams (امتحاناتي), Attendance (الحضور), and Student Profile/Card (العضوية).
   - **Administrator Role:** Seamless supervisor navigation across Published Exams (الامتحانات), Create Exam (إنشاء), Student Registry (الطلاب), Attendance Records (الحضور), and Cumulative Registry (السجل).
