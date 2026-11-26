@@ -2,6 +2,25 @@
 
 ## Summary of Recent Changes
 
+### Date: 2026-11-27 (30+ Minute Audio Hardening & 50 MB File Limit Expansion — Approach A)
+- **Goal**:
+  - Support 30+ minute audio recordings/uploads reliably and allow larger PDF/audio files up to the 50 MB Supabase `lectures_media` bucket ceiling.
+- **Key Actions & Outputs**:
+  1. **Shared Media Helpers ([src/lectureMedia.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/lectureMedia.js))**:
+     - Centralized `MAX_LECTURE_FILE_BYTES` (`50 * 1024 * 1024`), `LECTURE_SIGNED_URL_TTL` (`3600` s), `validateLectureFile`, `formatLectureSize`, `formatLectureDuration`, and `getSupportedRecorderMimeType`.
+  2. **Storage Policy ([supabase_lectures.sql](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/supabase_lectures.sql))**:
+     - Kept `lectures_media` at `52428800` bytes (50 MB) and expanded `allowed_mime_types` to include `audio/x-m4a`, `audio/aac`, `audio/mp3`, `audio/wav`, and `audio/x-wav`.
+  3. **Admin Studio & Recorder Hardening ([index.html](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/index.html), [src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js))**:
+     - Raised PDF cap from 15 MB to 50 MB and added 50 MB + MIME/extension validation for uploaded audio files with `#lecture-audio-file-feedback`.
+     - Hardened 30+ min recording with `Date.now()` wall-clock elapsed timer, Screen Wake Lock API (`navigator.wakeLock` + `visibilitychange` re-acquire), `track.onended` interruption auto-save, 5s `timeslice` chunking, and `URL.revokeObjectURL` cleanup.
+     - Extracted duration metadata for uploaded audio files via `<audio>` `loadedmetadata`.
+  4. **Student Player Long-Form Reliability ([src/main.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/src/main.js))**:
+     - Raised signed URL TTL from `300` s (5 min) to `3600` s (1 hour) and added one-time automatic signed-URL refresh + seek-position resume on `<audio>` error.
+  5. **Tests & Docs ([tests/lectureMedia.test.js](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/tests/lectureMedia.test.js), [README.md](file:///c:/Users/hayder/Desktop/مشاريعي/hauzaonline-el8-main/hauzaonline-el8-main/hauzaonline-el8-main/README.md))**:
+     - Added unit tests for 50 MB validation, audio/PDF MIME checks, duration/size formatting, and codec fallback.
+
+---
+
 ### Date: 2026-11-23 (Online Lectures Hub & App Download Architecture - Full Implementation)
 - **Feature Goal**:
   - Implement a segregated online lecture system per stage with audio recordings (voice notes) and PDF attachments.

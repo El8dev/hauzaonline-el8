@@ -66,9 +66,9 @@ The codebase strictly adheres to Clean Architecture principles, ensuring the bus
 
 ### 9. 🎙️ Online Lectures Hub, Anti-Sharing Voice Player & App Distribution
 - **Strict Stage Isolation (`class_lectures` & `rpc_get_student_lectures`):** Enforces database-level row access so enrolled students can strictly query and listen to lectures belonging to their registered academic stage.
-- **SOTA Ultra-Efficient Opus Voice Encoding:** In-browser microphone recorder configured at 24kbps mono (`audio/webm;codecs=opus`), generating ~5.4MB per 30 minutes of clear speech (reducing storage footprint and student mobile data usage by over 85%).
-- **Protected Anti-Sharing Player:** Omits standard browser download controls (`controlsList="nodownload noplaybackrate"`), prevents context menus/drag operations, and dynamically requests short-lived 5-minute signed URLs from private Supabase Storage buckets (`lectures_media`).
-- **PDF Handout Size Guardrails:** Enforces a client-side 15MB file cap on study materials and summaries to prevent storage bloat.
+- **SOTA Ultra-Efficient Opus Voice Encoding:** In-browser microphone recorder configured at 24kbps mono (`audio/webm;codecs=opus`) with Screen Wake Lock, drift-free wall-clock timing, and track-interruption recovery, generating ~5.4MB per 30 minutes of clear speech.
+- **Protected Anti-Sharing Player:** Omits standard browser download controls (`controlsList="nodownload noplaybackrate"`), prevents context menus/drag operations, and dynamically requests 1-hour (`3600`s) signed URLs from private Supabase Storage buckets (`lectures_media`) with automatic expiry recovery for long-form 30+ minute lectures.
+- **50 MB Media Guardrails:** Enforces a unified 50MB client-side and storage-bucket cap for both audio uploads (Opus/WebM/OGG/MP3/M4A/AAC/WAV) and PDF study materials.
 - **1-Click App Download & PWA Install:** Prominent header and portal triggers supporting instant Progressive Web App (PWA) installation and direct Android APK download from the public `app_releases` storage bucket.
 
 ---

@@ -1,6 +1,16 @@
 import * as Grading from "./grading.js";
 window.Grading = Grading;
 
+import {
+  MAX_LECTURE_FILE_BYTES,
+  MAX_LECTURE_FILE_MB,
+  LECTURE_SIGNED_URL_TTL,
+  formatLectureSize,
+  formatLectureDuration,
+  validateLectureFile,
+  getSupportedRecorderMimeType,
+} from "./lectureMedia.js";
+
 import "../src_old/domain/entities/Exam.js";
 import "../src_old/domain/entities/Question.js";
 import "../src_old/domain/entities/Submission.js";
@@ -5751,14 +5761,18 @@ class AppViewManager {
   }
 
   // ====================================================================
-  // ADMIN LECTURE STUDIO (OPUS @ 24KBPS & STRICT STORAGE OPTIMIZATION)
+  // ADMIN LECTURE STUDIO (OPUS @ 24KBPS & 30+ MIN / 50MB OPTIMIZATION)
   // ====================================================================
   initAdminLectures() {
     let mediaRecorder = null;
     let audioChunks = [];
     let recordedBlob = null;
+    let recordedPreviewUrl = null;
     let recordTimerInterval = null;
+    let recordStartTime = 0;
     let recordSeconds = 0;
+    let wakeLockSentinel = null;
+    let uploadedAudioDuration = 0;
 
     const btnRecord = document.getElementById("btn-record-voice-action");
     const timerDisplay = document.getElementById("record-timer-display");
@@ -5768,11 +5782,49 @@ class AppViewManager {
     const recordedSizeDisplay = document.getElementById("recorded-file-size");
     const recordMicIcon = document.getElementById("record-mic-icon");
     const recordBtnText = document.getElementById("record-btn-text");
+    const uploadAudioInput = document.getElementById("lecture-audio-upload-file");
+    const audioFeedback = document.getElementById("lecture-audio-file-feedback");
+    const pdfInput = document.getElementById("lecture-pdf-upload-file");
+    const pdfFeedback = document.getElementById("lecture-pdf-file-feedback");
+
+    const requestWakeLock = async () => {
+      try {
+        if ("wakeLock" in navigator && navigator.wakeLock?.request) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+        }
+      } catch (_) {
+        wakeLockSentinel = null;
+      }
+    };
+
+    const releaseWakeLock = async () => {
+      if (!wakeLockSentinel) return;
+      try {
+        await wakeLockSentinel.release();
+      } catch (_) {
+      } finally {
+        wakeLockSentinel = null;
+      }
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && mediaRecorder?.state === "recording") {
+        requestWakeLock();
+      }
+    });
 
     const updateTimerText = () => {
-      const m = Math.floor(recordSeconds / 60).toString().padStart(2, "0");
-      const s = (recordSeconds % 60).toString().padStart(2, "0");
-      if (timerDisplay) timerDisplay.textContent = `${m}:${s}`;
+      if (recordStartTime > 0) {
+        recordSeconds = Math.max(0, Math.floor((Date.now() - recordStartTime) / 1000));
+      }
+      if (timerDisplay) timerDisplay.textContent = formatLectureDuration(recordSeconds);
+    };
+
+    const revokePreviewUrl = () => {
+      if (recordedPreviewUrl) {
+        URL.revokeObjectURL(recordedPreviewUrl);
+        recordedPreviewUrl = null;
+      }
     };
 
     const resetRecorder = () => {
@@ -5786,7 +5838,10 @@ class AppViewManager {
       mediaRecorder = null;
       audioChunks = [];
       recordedBlob = null;
+      recordStartTime = 0;
       recordSeconds = 0;
+      revokePreviewUrl();
+      releaseWakeLock();
       if (recordMicIcon) recordMicIcon.textContent = "🔴";
       if (recordBtnText) recordBtnText.textContent = "بدء تسجيل بصمة صوتية";
       if (btnRecord) btnRecord.classList.remove("recording-pulsing");
@@ -5807,30 +5862,33 @@ class AppViewManager {
       btnRecord.addEventListener("click", async () => {
         // If already recording -> STOP
         if (mediaRecorder && mediaRecorder.state === "recording") {
+          updateTimerText();
           mediaRecorder.stop();
           clearInterval(recordTimerInterval);
+          recordTimerInterval = null;
           if (btnRecord) btnRecord.classList.remove("recording-pulsing");
           if (recordMicIcon) recordMicIcon.textContent = "⏹️";
           if (recordBtnText) recordBtnText.textContent = "إعادة التسجيل";
           return;
         }
 
-        // Start new recording with Opus codec (24kbps)
+        // Clear any previously selected external audio file to avoid ambiguity
+        if (uploadAudioInput && uploadAudioInput.value) {
+          uploadAudioInput.value = "";
+          uploadedAudioDuration = 0;
+          if (audioFeedback) audioFeedback.textContent = "";
+        }
+
+        // Start new recording with Opus codec (24kbps) hardened for 30+ min sessions
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           audioChunks = [];
           recordSeconds = 0;
+          recordStartTime = Date.now();
           updateTimerText();
+          revokePreviewUrl();
 
-          let mimeType = "audio/webm;codecs=opus";
-          if (typeof MediaRecorder.isTypeSupported === "function") {
-            if (!MediaRecorder.isTypeSupported(mimeType)) {
-              if (MediaRecorder.isTypeSupported("audio/webm")) mimeType = "audio/webm";
-              else if (MediaRecorder.isTypeSupported("audio/mp4")) mimeType = "audio/mp4";
-              else mimeType = "";
-            }
-          }
-
+          const mimeType = getSupportedRecorderMimeType(window.MediaRecorder);
           const options = mimeType
             ? { mimeType, audioBitsPerSecond: 24000 }
             : { audioBitsPerSecond: 24000 };
@@ -5841,66 +5899,111 @@ class AppViewManager {
             if (e.data && e.data.size > 0) audioChunks.push(e.data);
           };
 
+          // Gracefully finalize if OS/phone call interrupts the audio track mid-recording
+          stream.getTracks().forEach((track) => {
+            track.addEventListener("ended", () => {
+              if (mediaRecorder && mediaRecorder.state === "recording") {
+                updateTimerText();
+                mediaRecorder.stop();
+                clearInterval(recordTimerInterval);
+                recordTimerInterval = null;
+                if (btnRecord) btnRecord.classList.remove("recording-pulsing");
+                if (recordMicIcon) recordMicIcon.textContent = "⏹️";
+                if (recordBtnText) recordBtnText.textContent = "إعادة التسجيل";
+                this.showToast("تم إيقاف التسجيل وحفظه تلقائياً بسبب انقطاع الميكروفون", "info", 4000);
+              }
+            });
+          });
+
           mediaRecorder.onstop = () => {
             const actualType = mimeType || "audio/webm";
             recordedBlob = new Blob(audioChunks, { type: actualType });
-            const audioUrl = URL.createObjectURL(recordedBlob);
-            if (voicePreview) voicePreview.src = audioUrl;
+            audioChunks = [];
+            recordedPreviewUrl = URL.createObjectURL(recordedBlob);
+            if (voicePreview) voicePreview.src = recordedPreviewUrl;
             if (recordedSizeDisplay) {
-              const kb = (recordedBlob.size / 1024).toFixed(1);
-              const mb = (recordedBlob.size / (1024 * 1024)).toFixed(2);
-              recordedSizeDisplay.textContent =
-                recordedBlob.size > 1024 * 1024 ? `الحجم: ${mb} ميغابايت` : `الحجم: ${kb} كيلوبايت`;
+              recordedSizeDisplay.textContent = `الحجم: ${formatLectureSize(recordedBlob.size)}`;
             }
             if (previewContainer) previewContainer.style.display = "block";
             if (btnDiscard) btnDiscard.style.display = "inline-block";
+            releaseWakeLock();
             stream.getTracks().forEach((t) => t.stop());
           };
 
-          mediaRecorder.start(1000);
+          // 5s timeslice reduces chunk allocations across 30+ minute recordings
+          mediaRecorder.start(5000);
+          requestWakeLock();
           btnRecord.classList.add("recording-pulsing");
           if (recordMicIcon) recordMicIcon.textContent = "⏹️";
           if (recordBtnText) recordBtnText.textContent = "إيقاف وحفظ التسجيل";
           if (timerDisplay) timerDisplay.style.display = "inline-block";
           if (btnDiscard) btnDiscard.style.display = "inline-block";
 
-          recordTimerInterval = setInterval(() => {
-            recordSeconds++;
-            updateTimerText();
-          }, 1000);
+          recordTimerInterval = setInterval(updateTimerText, 500);
         } catch (err) {
           console.error("Microphone access error:", err);
+          releaseWakeLock();
           this.showToast("تعذر الوصول للميكروفون: تأكدي من منح الإذن للمتصفح", "error", 4000);
         }
       });
     }
 
-    // PDF Validation (max 15MB)
-    const pdfInput = document.getElementById("lecture-pdf-upload-file");
-    const pdfFeedback = document.getElementById("lecture-pdf-file-feedback");
-    if (pdfInput) {
-      pdfInput.addEventListener("change", (e) => {
+    const extractAudioDuration = (file) =>
+      new Promise((resolve) => {
+        const tempUrl = URL.createObjectURL(file);
+        const probe = new Audio();
+        let settled = false;
+        const finish = (secs) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          URL.revokeObjectURL(tempUrl);
+          resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0);
+        };
+        const timer = setTimeout(() => finish(0), 5000);
+        probe.preload = "metadata";
+        probe.onloadedmetadata = () => finish(probe.duration);
+        probe.onerror = () => finish(0);
+        probe.src = tempUrl;
+      });
+
+    // Shared file validation for Audio & PDF (up to 50 MB)
+    const bindLectureFileInput = (inputEl, feedbackEl, kind, onValidFile) => {
+      if (!inputEl) return;
+      inputEl.addEventListener("change", async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) {
-          if (pdfFeedback) pdfFeedback.textContent = "";
+          if (feedbackEl) feedbackEl.textContent = "";
+          if (onValidFile) await onValidFile(null);
           return;
         }
-        const maxBytes = 15 * 1024 * 1024;
-        const mb = (file.size / (1024 * 1024)).toFixed(2);
-        if (file.size > maxBytes) {
-          if (pdfFeedback) {
-            pdfFeedback.style.color = "#dc2626";
-            pdfFeedback.textContent = `❌ حجم الملف (${mb} ميغابايت) يتجاوز الحد الأقصى (15 ميغابايت).`;
+        const check = validateLectureFile(file, kind);
+        if (!check.valid) {
+          if (feedbackEl) {
+            feedbackEl.style.color = "#dc2626";
+            feedbackEl.textContent = check.error;
           }
-          pdfInput.value = "";
+          inputEl.value = "";
+          if (onValidFile) await onValidFile(null);
         } else {
-          if (pdfFeedback) {
-            pdfFeedback.style.color = "#059669";
-            pdfFeedback.textContent = `✔️ الملف جاهز: ${file.name} (${mb} ميغابايت)`;
+          if (feedbackEl) {
+            feedbackEl.style.color = "#059669";
+            feedbackEl.textContent = `✔️ الملف جاهز: ${file.name} (${check.sizeLabel})`;
           }
+          if (onValidFile) await onValidFile(file);
         }
       });
-    }
+    };
+
+    bindLectureFileInput(uploadAudioInput, audioFeedback, "audio", async (file) => {
+      uploadedAudioDuration = 0;
+      if (file) {
+        if (recordedBlob) resetRecorder();
+        uploadedAudioDuration = await extractAudioDuration(file);
+      }
+    });
+
+    bindLectureFileInput(pdfInput, pdfFeedback, "pdf");
 
     // Submit Lecture
     const submitBtn = document.getElementById("btn-submit-lecture");
@@ -5925,12 +6028,16 @@ class AppViewManager {
           return;
         }
 
-        const uploadAudioInput = document.getElementById("lecture-audio-upload-file");
         const uploadedAudioFile = uploadAudioInput?.files?.[0];
         const pdfFile = pdfInput?.files?.[0];
 
         if (!recordedBlob && !uploadedAudioFile && !pdfFile) {
           this.showToast("يرجى تسجيل بصمة صوتية أو إرفاق ملف صوتي أو PDF للدرس", "error");
+          return;
+        }
+
+        if (recordedBlob && recordedBlob.size > MAX_LECTURE_FILE_BYTES) {
+          this.showToast(`حجم التسجيل يتجاوز الحد الأقصى (${MAX_LECTURE_FILE_MB} ميغابايت)`, "error", 5000);
           return;
         }
 
@@ -5946,7 +6053,7 @@ class AppViewManager {
 
         try {
           let audioPath = null;
-          let audioDuration = recordSeconds;
+          let audioDuration = 0;
           let audioSize = 0;
 
           if (recordedBlob) {
@@ -5957,15 +6064,19 @@ class AppViewManager {
               .upload(filename, recordedBlob, { contentType: recordedBlob.type || "audio/webm", upsert: true });
             if (upErr) throw upErr;
             audioPath = filename;
+            audioDuration = recordSeconds;
             audioSize = recordedBlob.size;
           } else if (uploadedAudioFile) {
             const cleanName = uploadedAudioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
             const filename = `audio/${Date.now()}_${cleanName}`;
+            const ext = uploadedAudioFile.name.split(".").pop()?.toLowerCase() || "";
+            const fallbackMime = ext === "opus" || ext === "ogg" ? "audio/ogg" : ext === "m4a" ? "audio/mp4" : "audio/mpeg";
             const { error: upErr } = await supabase.storage
               .from("lectures_media")
-              .upload(filename, uploadedAudioFile, { contentType: uploadedAudioFile.type || "audio/mpeg", upsert: true });
+              .upload(filename, uploadedAudioFile, { contentType: uploadedAudioFile.type || fallbackMime, upsert: true });
             if (upErr) throw upErr;
             audioPath = filename;
+            audioDuration = uploadedAudioDuration || (await extractAudioDuration(uploadedAudioFile));
             audioSize = uploadedAudioFile.size;
           }
 
@@ -6004,6 +6115,8 @@ class AppViewManager {
           this.showToast(`تم نشر المحاضرة بنجاح لطالبات ${stage}`, "success", 4000);
           document.getElementById("form-publish-lecture")?.reset();
           resetRecorder();
+          uploadedAudioDuration = 0;
+          if (audioFeedback) audioFeedback.textContent = "";
           if (pdfFeedback) pdfFeedback.textContent = "";
           await this.loadAdminLectures();
         } catch (e) {
@@ -6072,8 +6185,8 @@ class AppViewManager {
       const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
       const hasAudio = !!l.audio_path;
       const hasPdf = !!l.pdf_path;
-      const audioKb = l.audio_size ? (l.audio_size / 1024).toFixed(0) : 0;
-      const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
+      const audioLabel = l.audio_size ? formatLectureSize(l.audio_size) : "غير محدد";
+      const pdfLabel = l.pdf_size ? formatLectureSize(l.pdf_size) : "غير محدد";
 
       return `
         <div class="lecture-card" data-lecture-id="${l.id}">
@@ -6088,8 +6201,8 @@ class AppViewManager {
           ${l.description ? `<p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.4rem 0;">${escapeHtml(l.description)}</p>` : ""}
           <div style="display: flex; gap: 1rem; align-items: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; flex-wrap: wrap;">
             <span>📅 ${createdDate}</span>
-            ${hasAudio ? `<span>🎙️ بصمة صوتية (${audioKb} KB)</span>` : ""}
-            ${hasPdf ? `<span>📄 ملخص PDF (${pdfMb} MB)</span>` : ""}
+            ${hasAudio ? `<span>🎙️ بصمة صوتية (${audioLabel})</span>` : ""}
+            ${hasPdf ? `<span>📄 ملخص PDF (${pdfLabel})</span>` : ""}
           </div>
         </div>
       `;
@@ -6274,7 +6387,7 @@ class AppViewManager {
                   </div>
                   <div class="voice-time-row">
                     <span class="voice-time-current">00:00</span>
-                    <span class="voice-time-total">${l.audio_duration ? `${Math.floor(l.audio_duration / 60).toString().padStart(2, "0")}:${(l.audio_duration % 60).toString().padStart(2, "0")}` : "--:--"}</span>
+                    <span class="voice-time-total">${l.audio_duration ? formatLectureDuration(l.audio_duration) : "--:--"}</span>
                   </div>
                 </div>
                 <button type="button" class="voice-speed-pill" title="تغيير سرعة الصوت">1x</button>
@@ -6297,6 +6410,17 @@ class AppViewManager {
       `;
     }).join("");
 
+    const resolveLectureMediaUrl = async (path) => {
+      const supabase = window.getSupabaseClient();
+      if (!supabase || !path) return "";
+      const { data, error } = await supabase.storage
+        .from("lectures_media")
+        .createSignedUrl(path, LECTURE_SIGNED_URL_TTL);
+      if (!error && data?.signedUrl) return data.signedUrl;
+      const { data: pubData } = supabase.storage.from("lectures_media").getPublicUrl(path);
+      return pubData?.publicUrl || "";
+    };
+
     // Bind protected audio players
     container.querySelectorAll(".custom-voice-player").forEach((playerEl) => {
       const playBtn = playerEl.querySelector(".voice-play-btn");
@@ -6311,14 +6435,9 @@ class AppViewManager {
       const audioPath = playerEl.dataset.audioPath;
 
       let isLoaded = false;
+      let hasRetriedSignedUrl = false;
       const speeds = [1, 1.25, 1.5, 2];
       let speedIdx = 0;
-
-      const formatTime = (sec) => {
-        const m = Math.floor(sec / 60).toString().padStart(2, "0");
-        const s = Math.floor(sec % 60).toString().padStart(2, "0");
-        return `${m}:${s}`;
-      };
 
       speedBtn?.addEventListener("click", () => {
         speedIdx = (speedIdx + 1) % speeds.length;
@@ -6342,20 +6461,8 @@ class AppViewManager {
         if (audio.paused) {
           if (!isLoaded) {
             playBtn.style.opacity = "0.6";
-            const supabase = window.getSupabaseClient();
-            if (supabase) {
-              const { data, error } = await supabase.storage
-                .from("lectures_media")
-                .createSignedUrl(audioPath, 300);
-              if (!error && data?.signedUrl) {
-                audio.src = data.signedUrl;
-                isLoaded = true;
-              } else {
-                const { data: pubData } = supabase.storage.from("lectures_media").getPublicUrl(audioPath);
-                audio.src = pubData?.publicUrl || "";
-                isLoaded = true;
-              }
-            }
+            audio.src = await resolveLectureMediaUrl(audioPath);
+            isLoaded = Boolean(audio.src);
             playBtn.style.opacity = "1";
           }
           audio.play();
@@ -6368,12 +6475,32 @@ class AppViewManager {
         }
       });
 
+      // Refresh signed URL once if it expires during a long pause (> 1 hour)
+      audio.addEventListener("error", async () => {
+        if (!isLoaded || hasRetriedSignedUrl) return;
+        hasRetriedSignedUrl = true;
+        const resumeAt = audio.currentTime || 0;
+        const freshUrl = await resolveLectureMediaUrl(audioPath);
+        if (!freshUrl) return;
+        audio.src = freshUrl;
+        audio.addEventListener(
+          "loadedmetadata",
+          () => {
+            if (resumeAt > 0 && Number.isFinite(audio.duration) && resumeAt < audio.duration) {
+              audio.currentTime = resumeAt;
+            }
+            audio.play().catch(() => {});
+          },
+          { once: true }
+        );
+      });
+
       audio.addEventListener("timeupdate", () => {
         if (audio.duration) {
           const pct = (audio.currentTime / audio.duration) * 100;
           fill.style.width = `${pct}%`;
-          currentText.textContent = formatTime(audio.currentTime);
-          totalText.textContent = formatTime(audio.duration);
+          currentText.textContent = formatLectureDuration(audio.currentTime);
+          totalText.textContent = formatLectureDuration(audio.duration);
         }
       });
 
@@ -6397,20 +6524,12 @@ class AppViewManager {
     container.querySelectorAll(".btn-pdf-attachment").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
         const pdfPath = e.currentTarget.dataset.pdfPath;
-        const supabase = window.getSupabaseClient();
-        if (!supabase || !pdfPath) return;
+        if (!pdfPath) return;
 
         this.showToast("جاري فتح ملخص الدرس...", "info");
         try {
-          const { data, error } = await supabase.storage
-            .from("lectures_media")
-            .createSignedUrl(pdfPath, 300);
-          if (!error && data?.signedUrl) {
-            window.open(data.signedUrl, "_blank");
-          } else {
-            const { data: pubData } = supabase.storage.from("lectures_media").getPublicUrl(pdfPath);
-            window.open(pubData?.publicUrl || "", "_blank");
-          }
+          const url = await resolveLectureMediaUrl(pdfPath);
+          if (url) window.open(url, "_blank");
         } catch (err) {
           this.showToast("تعذر فتح ملف PDF: " + err.message, "error");
         }
