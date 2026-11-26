@@ -1261,9 +1261,12 @@
  <audio id="recorded-voice-preview" controls style="width: 100%; height: 40px; border-radius: 6px;"></audio>
  </div>
 
- <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
- <span style="font-size: 0.85rem; color: var(--text-muted);">أو اختاري ملفاً صوتياً جاهزاً من الجهاز:</span>
- <input type="file" id="lecture-audio-upload-file" accept="audio/*" style="font-size: 0.85rem; max-width: 280px;">
+ <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 0.45rem;">
+ <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+ <span style="font-size: 0.85rem; color: var(--text-muted);">أو اختاري ملفاً صوتياً جاهزاً من الجهاز (حد أقصى 50 ميغابايت):</span>
+ <input type="file" id="lecture-audio-upload-file" accept="audio/*,.opus,.m4a,.mp3,.ogg,.webm,.wav,.aac" style="font-size: 0.85rem; max-width: 280px;">
+ </div>
+ <div id="lecture-audio-file-feedback" style="font-size: 0.82rem; color: var(--text-muted);"></div>
  </div>
  </div>
 
@@ -1271,7 +1274,7 @@
  <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
  <label style="font-weight: 800; color: var(--primary-color); margin: 0;">📄 ملخص أو كتاب الدرس (PDF)</label>
- <span style="font-size: 0.78rem; color: var(--text-muted);">حد أقصى: 15 ميغابايت للحفاظ على السرعة</span>
+ <span style="font-size: 0.78rem; color: var(--text-muted);">حد أقصى: 50 ميغابايت</span>
  </div>
  <input type="file" id="lecture-pdf-upload-file" accept="application/pdf" class="form-control" style="width: 100%; padding: 0.45rem; background: var(--card-bg); font-size: 0.85rem;">
  <div id="lecture-pdf-file-feedback" style="font-size: 0.82rem; margin-top: 0.4rem; color: var(--text-muted);"></div>

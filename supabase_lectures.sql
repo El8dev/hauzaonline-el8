@@ -112,8 +112,12 @@ VALUES
         'lectures_media', 
         'lectures_media', 
         false, -- حاوية خاصة لمنع المشاركة المباشرة (Signed URLs only)
-        52428800, -- حد أقصى 50 ميغابايت لكل ملف
-        ARRAY['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'application/pdf']
+        52428800, -- حد أقصى 50 ميغابايت لكل ملف (يدعم التسجيلات الطويلة +30 دقيقة وملفات PDF الأكبر)
+        ARRAY[
+            'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/x-m4a',
+            'audio/aac', 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav',
+            'application/pdf'
+        ]
     ),
     (
         'app_releases', 
