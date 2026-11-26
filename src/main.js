@@ -860,15 +860,16 @@ class AppViewManager {
           : "-";
 
         const cleanEmail = (admin.email || "").replace("@hawza.local", "");
+        const safeEmail = escapeHtml(cleanEmail);
 
         const actionBtn = isSuper || isSelf
           ? `<span style="color: var(--text-muted); font-size: 0.8rem;">محمي</span>`
-          : `<button type="button" class="btn-danger btn-delete-admin" data-admin-id="${admin.user_id}" data-admin-email="${cleanEmail}" style="padding: 4px 10px; font-size: 0.8rem; border-radius: 6px; cursor: pointer;"> حذف</button>`;
+          : `<button type="button" class="btn-danger btn-delete-admin" data-admin-id="${escapeHtml(admin.user_id)}" data-admin-email="${safeEmail}" style="padding: 4px 10px; font-size: 0.8rem; border-radius: 6px; cursor: pointer;"> حذف</button>`;
 
         html += `
           <tr style="border-bottom: 1px solid var(--border-color);">
             <td style="padding: 10px; font-weight: 600;">
-              ${cleanEmail}
+              ${safeEmail}
               ${isSelf ? '<small style="color: var(--primary-color); margin-right: 4px;">(أنت)</small>' : ""}
             </td>
             <td style="padding: 10px; text-align: center;">${roleBadge}</td>
@@ -893,7 +894,7 @@ class AppViewManager {
       this.filterAdminsList();
     } catch (err) {
       console.error("Error loading admins:", err);
-      container.innerHTML = `<p class="text-danger text-center" style="padding: 1.5rem 0;"> فشل تحميل قائمة المشرفين: ${err.message || ""}</p>`;
+      container.innerHTML = `<p class="text-danger text-center" style="padding: 1.5rem 0;"> فشل تحميل قائمة المشرفين: ${escapeHtml(err.message || "")}</p>`;
     }
   }
 
@@ -6154,7 +6155,7 @@ class AppViewManager {
       this.filterAdminLectures();
     } catch (e) {
       console.error("Failed to load admin lectures:", e);
-      container.innerHTML = `<p class="text-danger text-center" style="padding: 1rem 0;">تعذر تحميل المحاضرات: ${e.message || e}</p>`;
+      container.innerHTML = `<p class="text-danger text-center" style="padding: 1rem 0;">تعذر تحميل المحاضرات: ${escapeHtml(e.message || String(e))}</p>`;
     }
   }
 

@@ -33,6 +33,8 @@
   --glow-2: rgba(251, 249, 244, 0.8);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 body.dark-theme {
@@ -58,7 +60,7 @@ body.dark-theme {
 }
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
 }
 
@@ -70,7 +72,7 @@ html {
 }
 
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   background-color: var(--bg-color);
   background-image: 
@@ -80,10 +82,17 @@ body {
   font-family: var(--font-arabic);
   color: var(--text-main);
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+@media (hover: none), (max-width: 1024px) {
+  body {
+    background-attachment: scroll;
+  }
 }
 
 .app-wrapper {
@@ -91,7 +100,7 @@ body {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: calc(var(--safe-top) + 1.25rem) 1rem 2rem 1rem;
+  padding: calc(var(--safe-top) + 1.25rem) max(1rem, var(--safe-right)) 2rem max(1rem, var(--safe-left));
   margin: 0 auto;
 }
 
@@ -1658,6 +1667,7 @@ nav.app-nav .nav-links {
     left: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
+    height: 100dvh !important;
     z-index: 100000 !important;
     background: rgba(0,0,0,0.8) !important;
     display: none; /* Default hidden */
@@ -1671,6 +1681,7 @@ nav.app-nav .nav-links {
 #student-profile-modal .modal-content {
     background: white;
     max-height: 90vh;
+    max-height: 90dvh;
     overflow-y: auto;
     border-radius: var(--radius-lg);
     position: relative;
@@ -2609,8 +2620,8 @@ h3, .h3-fluid {
     margin-top: 0 !important;
     padding-top: calc(var(--safe-top) + 0.5rem) !important;
     padding-bottom: calc(var(--safe-bottom) + 80px) !important;
-    padding-left: 0.75rem !important;
-    padding-right: 0.75rem !important;
+    padding-left: max(0.75rem, var(--safe-left)) !important;
+    padding-right: max(0.75rem, var(--safe-right)) !important;
   }
 
   .form-header-content {
@@ -2699,9 +2710,9 @@ h3, .h3-fluid {
     width: 100% !important;
     max-width: 100% !important;
     max-height: 88vh !important;
+    max-height: 88dvh !important;
     border-radius: 24px 24px 0 0 !important;
-    padding: 1.25rem 1rem !important;
-    padding-bottom: max(1.5rem, calc(var(--safe-bottom) + 1.25rem)) !important;
+    padding: 1.25rem max(1rem, var(--safe-right)) max(1.5rem, calc(var(--safe-bottom) + 1.25rem)) max(1rem, var(--safe-left)) !important;
     animation: mobileSheetSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25) !important;
     margin: 0 !important;
@@ -2754,7 +2765,7 @@ h3, .h3-fluid {
     z-index: 99998;
     align-items: center;
     justify-content: space-around;
-    padding-bottom: var(--safe-bottom);
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
     box-sizing: content-box;
   }
 
@@ -2853,18 +2864,27 @@ h3, .h3-fluid {
     display: none !important; /* Hide text, keep icons on tiny screens to save space */
   }
 
-  /* Full-width inputs and form actions on mobile */
+  /* Full-width form inputs on small phones without breaking inline action pills */
   input[type="text"],
   input[type="password"],
   input[type="email"],
   input[type="number"],
   select,
-  textarea,
+  textarea {
+    min-height: 44px;
+    font-size: 16px; /* Prevents auto-zoom on mobile keyboards */
+    width: 100%;
+  }
+
   .btn,
   .btn-primary,
   .btn-secondary {
     min-height: 44px;
-    font-size: 16px; /* Prevents auto-zoom on mobile keyboards */
+  }
+
+  .button-bar > .btn,
+  .button-bar > .btn-primary,
+  .button-bar > .btn-secondary {
     width: 100%;
   }
 
@@ -3955,7 +3975,14 @@ body.dark-theme .btn-download-app {
   border-radius: 3px;
   position: relative;
   cursor: pointer;
-  overflow: hidden;
+  touch-action: none;
+}
+
+.voice-progress-track::before {
+  content: '';
+  position: absolute;
+  inset: -19px 0; /* Expands interactive scrub target to 44px height */
+  background: transparent;
 }
 
 body.dark-theme .voice-progress-track {
@@ -4053,6 +4080,82 @@ body.dark-theme .voice-progress-track {
   background: var(--primary-color) !important;
   color: white !important;
   border-color: var(--primary-color) !important;
+}
+
+/* --- Non-Standard Displays: Unfolded Foldables, Tablets, Ultra-Narrow (< 360px), Short Landscape --- */
+@media (min-width: 600px) and (max-width: 768px) {
+  .modal-overlay,
+  .modal,
+  .settings-modal {
+    align-items: center !important;
+    padding: 1rem !important;
+  }
+
+  .modal-content,
+  .settings-modal .modal-content,
+  .galaxy-modal-wrapper .galaxy-card,
+  #student-profile-modal .modal-content,
+  #pending-profile-modal .modal-content {
+    max-width: 560px !important;
+    border-radius: var(--radius-lg) !important;
+    max-height: 86dvh !important;
+  }
+
+  .modal-content::before {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .app-wrapper {
+    padding-left: max(0.45rem, var(--safe-left)) !important;
+    padding-right: max(0.45rem, var(--safe-right)) !important;
+  }
+
+  .card, .welcome-card, .dashboard-card, .role-card, .form-card {
+    padding: 0.9rem 0.7rem !important;
+  }
+
+  .header-btn {
+    padding: 6px 8px;
+    font-size: 0.78rem;
+  }
+
+  .custom-voice-player {
+    padding: 0.65rem 0.7rem;
+  }
+
+  .voice-controls-row {
+    gap: 0.5rem;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .modal-overlay,
+  .modal,
+  .settings-modal {
+    align-items: center !important;
+    padding: 0.5rem max(0.75rem, var(--safe-right)) 0.5rem max(0.75rem, var(--safe-left)) !important;
+  }
+
+  .modal-content,
+  .settings-modal .modal-content,
+  .galaxy-modal-wrapper .galaxy-card,
+  #student-profile-modal .modal-content,
+  #pending-profile-modal .modal-content {
+    max-width: 620px !important;
+    max-height: 92dvh !important;
+    border-radius: var(--radius-sm) !important;
+    padding: 0.85rem 1rem !important;
+  }
+
+  .modal-content::before {
+    display: none;
+  }
+
+  .app-wrapper {
+    padding-bottom: calc(var(--safe-bottom) + 68px) !important;
+  }
 }
 
 
