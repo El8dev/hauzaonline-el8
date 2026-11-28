@@ -4204,6 +4204,29 @@ body.dark-theme .voice-seek-slider {
   transition: width 0.25s ease;
 }
 
+.lecture-compress-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  font-size: 0.81rem;
+  line-height: 1.5;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.lecture-compress-toggle input[type="checkbox"] {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: #059669;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
 /* Subject Folders Grid & Inside-Subject Header */
 .lecture-folders-intro {
   display: flex;

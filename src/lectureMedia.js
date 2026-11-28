@@ -6,6 +6,8 @@
 
 export const MAX_LECTURE_FILE_MB = 50;
 export const MAX_LECTURE_FILE_BYTES = MAX_LECTURE_FILE_MB * 1024 * 1024;
+export const MAX_PRECOMPRESS_AUDIO_MB = 120;
+export const MAX_PRECOMPRESS_AUDIO_BYTES = MAX_PRECOMPRESS_AUDIO_MB * 1024 * 1024;
 export const LECTURE_SIGNED_URL_TTL = 3600; // 1 hour to safely cover 30+ min lectures & seeks
 export const AUDIO_SKIP_SECONDS = 15;
 
@@ -174,9 +176,10 @@ export function deriveLectureTitleFromFile(fileName, baseTitle, index = 0, total
  * Accepts valid audio extensions even when OS/browser reports uncommon audio MIME types.
  * @param {{ name?: string, size: number, type?: string } | null | undefined} file
  * @param {"audio" | "pdf"} kind
+ * @param {{ allowPreCompression?: boolean }} [options]
  * @returns {{ valid: boolean, error?: string, sizeLabel?: string, mb?: string, resolvedMime?: string }}
  */
-export function validateLectureFile(file, kind) {
+export function validateLectureFile(file, kind, options = {}) {
   if (!file) return { valid: false, error: "لم يتم اختيار ملف." };
 
   const size = Number(file.size) || 0;
@@ -187,10 +190,19 @@ export function validateLectureFile(file, kind) {
     return { valid: false, error: "الملف المحدد فارغ.", mb, sizeLabel };
   }
 
-  if (size > MAX_LECTURE_FILE_BYTES) {
+  const maxBytes =
+    kind === "audio" && options.allowPreCompression
+      ? MAX_PRECOMPRESS_AUDIO_BYTES
+      : MAX_LECTURE_FILE_BYTES;
+  const maxMb =
+    kind === "audio" && options.allowPreCompression
+      ? MAX_PRECOMPRESS_AUDIO_MB
+      : MAX_LECTURE_FILE_MB;
+
+  if (size > maxBytes) {
     return {
       valid: false,
-      error: `❌ حجم الملف (${mb} ميغابايت) يتجاوز الحد الأقصى المسموح (${MAX_LECTURE_FILE_MB} ميغابايت).`,
+      error: `❌ حجم الملف (${mb} ميغابايت) يتجاوز الحد الأقصى المسموح (${maxMb} ميغابايت).`,
       mb,
       sizeLabel,
     };
