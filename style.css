@@ -3920,16 +3920,16 @@ body.dark-theme .btn-download-app {
   border-radius: 14px;
 }
 
-/* Protected Custom Audio Player (Anti-Sharing) */
+/* Protected Custom Audio Player (Anti-Sharing, Full Controls & Touch Scrubbing) */
 .custom-voice-player {
-  background: linear-gradient(135deg, rgba(27, 61, 140, 0.04), rgba(27, 61, 140, 0.01));
+  background: linear-gradient(135deg, rgba(27, 61, 140, 0.05), rgba(27, 61, 140, 0.015));
   border: 1px solid var(--border-color);
   border-radius: 12px;
-  padding: 0.75rem 1rem;
+  padding: 0.85rem 1rem;
   margin: 0.75rem 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.65rem;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -3938,12 +3938,13 @@ body.dark-theme .btn-download-app {
 .voice-controls-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
 }
 
 .voice-play-btn {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: none;
   background: var(--primary-color);
@@ -3961,63 +3962,133 @@ body.dark-theme .btn-download-app {
   background: #1e40af;
 }
 
+.voice-skip-btn {
+  height: 36px;
+  padding: 0 0.65rem;
+  border-radius: 18px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.voice-skip-btn:hover {
+  background: var(--primary-light);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.voice-skip-btn:active {
+  transform: scale(0.95);
+}
+
+.voice-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: voiceSpin 0.75s linear infinite;
+}
+
+@keyframes voiceSpin {
+  to { transform: rotate(360deg); }
+}
+
 .voice-progress-box {
-  flex: 1;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.voice-progress-track {
+.voice-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
-  height: 6px;
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 3px;
-  position: relative;
+  height: 8px;
+  border-radius: 4px;
   cursor: pointer;
-  touch-action: none;
+  outline: none;
+  background: linear-gradient(
+    to left,
+    var(--primary-color) 0%,
+    var(--primary-color) var(--progress, 0%),
+    rgba(0, 0, 0, 0.12) var(--progress, 0%),
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  margin: 6px 0;
 }
 
-.voice-progress-track::before {
-  content: '';
-  position: absolute;
-  inset: -19px 0; /* Expands interactive scrub target to 44px height */
-  background: transparent;
+body.dark-theme .voice-seek-slider {
+  background: linear-gradient(
+    to left,
+    var(--primary-color) 0%,
+    var(--primary-color) var(--progress, 0%),
+    rgba(255, 255, 255, 0.18) var(--progress, 0%),
+    rgba(255, 255, 255, 0.18) 100%
+  );
 }
 
-body.dark-theme .voice-progress-track {
-  background: rgba(255, 255, 255, 0.15);
-}
-
-.voice-progress-fill {
-  position: absolute;
-  top: 0;
-  right: 0;
-  height: 100%;
+.voice-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   background: var(--primary-color);
-  border-radius: 3px;
-  width: 0%;
-  transition: width 0.1s linear;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.voice-seek-slider::-webkit-slider-thumb:active {
+  transform: scale(1.2);
+}
+
+.voice-seek-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary-color);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
 }
 
 .voice-time-row {
   display: flex;
   justify-content: space-between;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
   font-family: monospace;
+  font-weight: 700;
 }
 
 .voice-speed-pill {
   background: var(--card-bg);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
-  padding: 2px 8px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  border-radius: 16px;
+  padding: 5px 11px;
+  font-size: 0.8rem;
+  font-weight: 800;
   color: var(--text-main);
   cursor: pointer;
   white-space: nowrap;
+}
+
+.voice-speed-pill:hover {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
 }
 
 .voice-protection-note {
@@ -4028,6 +4099,308 @@ body.dark-theme .voice-progress-track {
   gap: 4px;
   padding-top: 4px;
   border-top: 1px dashed rgba(0, 0, 0, 0.08);
+}
+
+/* Multi-Audio Batch Upload Queue & Progress */
+.lecture-audio-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.lecture-queue-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--primary-color);
+}
+
+.lecture-queue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+}
+
+.lecture-queue-item-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lecture-queue-index {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--primary-color);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lecture-queue-filename {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lecture-queue-size {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  padding: 2px 7px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.lecture-queue-remove-btn {
+  border: none;
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.lecture-queue-title-input {
+  padding: 0.45rem 0.7rem !important;
+  font-size: 0.86rem !important;
+}
+
+.lecture-upload-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.16);
+  overflow: hidden;
+}
+
+.lecture-upload-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1b3d8c, #2563eb);
+  border-radius: 4px;
+  transition: width 0.25s ease;
+}
+
+/* Subject Folders Grid & Inside-Subject Header */
+.lecture-folders-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.lecture-inline-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.88rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-main);
+}
+
+.lecture-folders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.9rem;
+}
+
+.lecture-folder-card {
+  text-align: right;
+  font-family: inherit;
+  background: var(--card-bg);
+  border: 1.5px solid var(--border-color);
+  border-top: 4px solid var(--primary-color);
+  border-radius: 14px;
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
+}
+
+.lecture-folder-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary-color);
+  box-shadow: 0 8px 20px rgba(27, 61, 140, 0.12);
+}
+
+.lecture-folder-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lecture-folder-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--primary-light);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+}
+
+.lecture-folder-count {
+  background: var(--primary-color);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.lecture-folder-title {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-top: 0.15rem;
+}
+
+.lecture-folder-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.lecture-folder-cta {
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border-color);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--primary-color);
+}
+
+.lecture-back-btn {
+  padding: 0.4rem 0.9rem;
+  font-size: 0.84rem;
+  font-weight: 800;
+  border-radius: 20px;
+  border: 1.5px solid var(--primary-color);
+  background: var(--primary-light);
+  color: var(--primary-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.lecture-back-btn:hover {
+  background: var(--primary-color);
+  color: #ffffff;
+}
+
+.lecture-subject-banner {
+  background: var(--bg-hover);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.lecture-pill-count {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 0.74rem;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.lecture-subject-pill.active .lecture-pill-count {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Admin Lecture Student-View Preview Button & Frame */
+.admin-lecture-preview-bar {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.btn-preview-admin-lecture {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.9rem;
+  font-size: 0.83rem;
+  font-weight: 800;
+  border-radius: 8px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--primary-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.btn-preview-admin-lecture:hover {
+  background: rgba(37, 99, 235, 0.15);
+  transform: translateY(-1px);
+}
+
+.btn-preview-admin-lecture.active {
+  background: var(--primary-color);
+  color: #ffffff;
+  border-color: var(--primary-color);
+}
+
+.admin-lecture-preview-slot {
+  margin-top: 0.75rem;
+}
+
+.admin-student-preview-frame {
+  background: var(--bg-hover);
+  border: 1.5px dashed rgba(37, 99, 235, 0.4);
+  border-radius: 12px;
+  padding: 0.85rem;
+}
+
+.admin-student-preview-badge {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary-color);
+  background: var(--primary-light);
+  padding: 3px 10px;
+  border-radius: 14px;
+  margin-bottom: 0.65rem;
 }
 
 /* PDF Material Button */

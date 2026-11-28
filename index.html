@@ -552,12 +552,10 @@
  </div>
  </div>
 
- <!-- Subject Filter Pills for Lectures -->
- <div id="student-lecture-subject-filters" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
- <button type="button" class="lecture-subject-pill active" data-subject="all">جميع المواد</button>
- </div>
+ <!-- Subject Navigation Bar (Back to folders + quick switcher + in-subject search) -->
+ <div id="student-lecture-subject-filters" style="display: none; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;"></div>
 
- <!-- Dynamic Lectures List Container -->
+ <!-- Dynamic Lectures Folders / List Container -->
  <div id="student-lectures-container" style="display: flex; flex-direction: column; gap: 1rem;">
  <p class="text-muted text-center" style="padding: 2rem 0;">جاري تحميل المحاضرات الخاصة بمرحلتكِ...</p>
  </div>
@@ -1223,8 +1221,8 @@
  </datalist>
  </div>
  <div class="form-group" style="margin-bottom: 0;">
- <label for="lecture-title" style="font-weight: 700;">عنوان الدرس أو المحاضرة *</label>
- <input type="text" id="lecture-title" class="text-input" placeholder="مثال: الدرس 1: أحكام الطهارة والوضوء" required>
+ <label for="lecture-title" style="font-weight: 700;">عنوان الدرس أو المحاضرة <span id="lecture-title-required-mark">*</span></label>
+ <input type="text" id="lecture-title" class="text-input" placeholder="مثال: الدرس 1: أحكام الطهارة والوضوء (اختياري عند رفع عدة ملفات)">
  </div>
  </div>
 
@@ -1261,12 +1259,17 @@
  <audio id="recorded-voice-preview" controls style="width: 100%; height: 40px; border-radius: 6px;"></audio>
  </div>
 
- <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 0.45rem;">
- <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
- <span style="font-size: 0.85rem; color: var(--text-muted);">أو اختاري ملفاً صوتياً جاهزاً من الجهاز (حد أقصى 50 ميغابايت):</span>
- <input type="file" id="lecture-audio-upload-file" accept="audio/*,.opus,.m4a,.mp3,.ogg,.webm,.wav,.aac" style="font-size: 0.85rem; width: 100%; max-width: 100%;">
+ <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 0.55rem;">
+ <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+ <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">أو اختاري ملفاً صوتياً واحداً أو عدة ملفات صوتية دفعة واحدة (حد أقصى 50 ميغابايت لكل ملف):</span>
+ <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+ <button type="button" id="btn-add-more-audio" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem;">➕ إضافة صوتيات أخرى</button>
+ <button type="button" id="btn-clear-audio-queue" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem; color: #dc2626;">مسح القائمة</button>
  </div>
+ </div>
+ <input type="file" id="lecture-audio-upload-file" multiple accept="audio/*,.opus,.m4a,.mp3,.ogg,.oga,.webm,.wav,.aac,.amr,.3gp,.flac" style="font-size: 0.85rem; width: 100%; max-width: 100%;">
  <div id="lecture-audio-file-feedback" style="font-size: 0.82rem; color: var(--text-muted);"></div>
+ <div id="lecture-audio-queue-container" class="lecture-audio-queue" style="display: none;"></div>
  </div>
  </div>
 
@@ -1295,7 +1298,7 @@
  <button type="button" id="btn-refresh-admin-lectures" class="btn-secondary" style="padding: 0.4rem 0.9rem; font-size: 0.85rem;">↺ تحديث القائمة</button>
  </div>
 
- <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;">
+ <div style="display: flex; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
  <select id="admin-lectures-filter-stage" class="form-control" style="width: auto; min-width: min(160px, 100%); font-size: 0.85rem;">
  <option value="">جميع المراحل</option>
  <option value="المرحلة الأولى">المرحلة الأولى</option>
@@ -1307,6 +1310,9 @@
  </select>
  <input type="text" id="admin-lectures-search-input" class="form-control" placeholder="ابحثي بالعنوان أو اسم المادة..." style="flex: 1; min-width: min(200px, 100%); padding: 0.45rem 0.75rem; font-size: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--card-bg);">
  </div>
+
+ <!-- Admin Subject Folder Tabs -->
+ <div id="admin-lectures-subject-tabs" style="display: flex; gap: 0.45rem; margin-bottom: 1rem; flex-wrap: wrap;"></div>
 
  <div id="admin-lectures-list-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
  <p class="text-muted text-center" style="padding: 1.5rem 0;">جاري تحميل المحاضرات...</p>
