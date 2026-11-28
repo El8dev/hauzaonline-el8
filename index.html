@@ -2054,6 +2054,85 @@
  </div>
  </div>
 
+ <!-- ADMIN EDIT LECTURE MODAL (تعديل المحاضرة المنشورة) -->
+ <div id="edit-lecture-modal" class="modal" style="display: none;">
+ <div class="modal-content" style="max-width: 600px;">
+ <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem;">
+ <h3 style="margin: 0; color: var(--primary-color); font-size: 1.15rem; font-weight: 800;">✏️ تعديل المحاضرة المنشورة</h3>
+ <button type="button" id="btn-close-edit-lecture-modal" class="btn-secondary" style="padding: 0.3rem 0.7rem; font-size: 0.85rem;">✕ إغلاق</button>
+ </div>
+
+ <form id="form-edit-lecture" onsubmit="return false;">
+ <input type="hidden" id="edit-lecture-id">
+
+ <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; margin-bottom: 0.85rem;">
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="edit-lecture-stage" style="font-weight: 700;">المرحلة الدراسية *</label>
+ <select id="edit-lecture-stage" class="text-input" required>
+ <option value="المرحلة الأولى">المرحلة الأولى</option>
+ <option value="المرحلة الثانية">المرحلة الثانية</option>
+ <option value="المرحلة الثالثة">المرحلة الثالثة</option>
+ <option value="المرحلة الرابعة">المرحلة الرابعة</option>
+ <option value="المرحلة الخامسة">المرحلة الخامسة</option>
+ <option value="المرحلة السادسة">المرحلة السادسة</option>
+ </select>
+ </div>
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="edit-lecture-section" style="font-weight: 700;">الشعبة (اختياري)</label>
+ <input type="text" id="edit-lecture-section" class="text-input" placeholder="فارغ لجميع الشعب">
+ </div>
+ </div>
+
+ <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; margin-bottom: 0.85rem;">
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="edit-lecture-subject" style="font-weight: 700;">المادة الدراسية *</label>
+ <input type="text" id="edit-lecture-subject" list="lecture-subjects-list" class="text-input" required>
+ </div>
+ <div class="form-group" style="margin-bottom: 0;">
+ <label for="edit-lecture-title" style="font-weight: 700;">عنوان الدرس أو المحاضرة *</label>
+ <input type="text" id="edit-lecture-title" class="text-input" required>
+ </div>
+ </div>
+
+ <div class="form-group" style="margin-bottom: 1rem;">
+ <label for="edit-lecture-desc" style="font-weight: 700;">وصف أو ملاحظات المحاضرة</label>
+ <textarea id="edit-lecture-desc" class="text-input" rows="2" placeholder="ملاحظات توضيحية أو أرقام الصفحات..."></textarea>
+ </div>
+
+ <!-- Edit / Attach PDF -->
+ <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; margin-bottom: 0.85rem;">
+ <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.4rem;">📄 ملخص الدرس (PDF) — إضافة أو استبدال</div>
+ <div id="edit-lecture-current-pdf" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.45rem;"></div>
+ <label id="edit-lecture-remove-pdf-wrap" style="display: none; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: #dc2626; margin-bottom: 0.5rem; cursor: pointer;">
+ <input type="checkbox" id="edit-lecture-remove-pdf">
+ <span>حذف ملف الـ PDF الحالي من المحاضرة</span>
+ </label>
+ <input type="file" id="edit-lecture-pdf-file" accept="application/pdf" class="form-control" style="width: 100%; padding: 0.4rem; background: var(--card-bg); font-size: 0.84rem;">
+ <div id="edit-lecture-pdf-feedback" style="font-size: 0.8rem; margin-top: 0.35rem; color: var(--text-muted);"></div>
+ </div>
+
+ <!-- Optional Replace Audio -->
+ <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; margin-bottom: 1rem;">
+ <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.4rem;">🎙️ استبدال الملف الصوتي (اختياري)</div>
+ <div id="edit-lecture-current-audio" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.45rem;"></div>
+ <input type="file" id="edit-lecture-audio-file" accept="audio/*,.opus,.m4a,.mp3,.ogg,.oga,.webm,.wav,.aac,.amr,.3gp,.flac" style="width: 100%; font-size: 0.84rem;">
+ <label class="lecture-compress-toggle" style="margin-top: 0.5rem;">
+ <input type="checkbox" id="edit-lecture-auto-compress" checked>
+ <span>🗜️ ضغط الصوت تلقائياً قبل الاستبدال لتقليل المساحة</span>
+ </label>
+ <div id="edit-lecture-audio-feedback" style="font-size: 0.8rem; margin-top: 0.35rem; color: var(--text-muted);"></div>
+ </div>
+
+ <div id="edit-lecture-status" style="display: none; padding: 0.7rem; border-radius: var(--radius-sm); margin-bottom: 0.85rem; font-size: 0.86rem; font-weight: 700;"></div>
+
+ <div style="display: flex; gap: 0.6rem; justify-content: flex-end; flex-wrap: wrap;">
+ <button type="button" id="btn-cancel-edit-lecture" class="btn-secondary" style="padding: 0.6rem 1.2rem;">إلغاء</button>
+ <button type="button" id="btn-save-edit-lecture" class="btn-primary" style="padding: 0.6rem 1.5rem; font-weight: 800;">💾 حفظ التعديلات</button>
+ </div>
+ </form>
+ </div>
+ </div>
+
  <!-- In-App Toast Container -->
  <div id="toast-container"></div>
 

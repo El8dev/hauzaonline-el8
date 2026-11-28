@@ -4426,6 +4426,154 @@ body.dark-theme .voice-seek-slider {
   margin-bottom: 0.65rem;
 }
 
+/* Admin Edit Lecture Button */
+.btn-edit-lecture {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+body.dark-theme .btn-edit-lecture {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.btn-edit-lecture:hover {
+  background: rgba(245, 158, 11, 0.22);
+  transform: translateY(-1px);
+}
+
+/* Student Lecture Completion & Resume Badges */
+.lecture-card.lecture-card-completed {
+  border-right: 4px solid #10b981;
+}
+
+.lecture-status-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.lecture-resume-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 3px 10px;
+  border-radius: 14px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--primary-color);
+  border: 1px solid rgba(37, 99, 235, 0.28);
+}
+
+.lecture-done-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  border: 1px solid var(--border-color);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lecture-done-toggle-btn:hover {
+  border-color: #10b981;
+  color: #059669;
+}
+
+.lecture-done-toggle-btn.is-completed {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+body.dark-theme .lecture-done-toggle-btn.is-completed {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.2);
+}
+
+/* Subject Folder Completion Bar & Continue Listening Banner */
+.lecture-folder-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 0.15rem;
+}
+
+.lecture-folder-progress-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #059669;
+}
+
+body.dark-theme .lecture-folder-progress-text {
+  color: #34d399;
+}
+
+.lecture-folder-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(16, 185, 129, 0.15);
+  overflow: hidden;
+}
+
+.lecture-folder-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #059669, #10b981);
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+
+.lecture-continue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(16, 185, 129, 0.08));
+  border: 1.5px solid rgba(37, 99, 235, 0.3);
+}
+
+.lecture-continue-btn {
+  padding: 0.45rem 1rem;
+  border-radius: 20px;
+  border: none;
+  background: var(--primary-color);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.lecture-continue-btn:hover {
+  background: #1e40af;
+  transform: translateY(-1px);
+}
+
 /* PDF Material Button */
 .btn-pdf-attachment {
   display: inline-flex;

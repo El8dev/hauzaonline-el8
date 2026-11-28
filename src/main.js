@@ -17,6 +17,15 @@ import {
   getSupportedRecorderMimeType,
 } from "./lectureMedia.js";
 import { compressLectureAudio } from "./audioCompressor.js";
+import {
+  loadLectureProgressMap,
+  getLectureProgress,
+  saveLecturePlaybackPosition,
+  setLectureCompleted,
+  getResumeSeconds,
+  getLecturesCompletionStats,
+  findLastInProgressLecture,
+} from "./lectureProgress.js";
 
 import "../src_old/domain/entities/Exam.js";
 import "../src_old/domain/entities/Question.js";
@@ -6478,6 +6487,264 @@ class AppViewManager {
     document.getElementById("btn-refresh-admin-lectures")?.addEventListener("click", () => this.loadAdminLectures());
     document.getElementById("admin-lectures-filter-stage")?.addEventListener("change", () => this.filterAdminLectures());
     document.getElementById("admin-lectures-search-input")?.addEventListener("input", () => this.filterAdminLectures());
+    this.initEditLectureModal(uploadStorageWithRetry, extractAudioDuration);
+  }
+
+  initEditLectureModal(uploadStorageWithRetry, extractAudioDuration) {
+    const modal = document.getElementById("edit-lecture-modal");
+    if (!modal || modal.dataset.bound === "1") return;
+    modal.dataset.bound = "1";
+
+    const closeBtn = document.getElementById("btn-close-edit-lecture-modal");
+    const cancelBtn = document.getElementById("btn-cancel-edit-lecture");
+    const saveBtn = document.getElementById("btn-save-edit-lecture");
+    const pdfInput = document.getElementById("edit-lecture-pdf-file");
+    const pdfFeedback = document.getElementById("edit-lecture-pdf-feedback");
+    const audioInput = document.getElementById("edit-lecture-audio-file");
+    const audioFeedback = document.getElementById("edit-lecture-audio-feedback");
+    const autoCompressCb = document.getElementById("edit-lecture-auto-compress");
+    const removePdfCb = document.getElementById("edit-lecture-remove-pdf");
+    const statusBox = document.getElementById("edit-lecture-status");
+
+    const closeModal = () => {
+      modal.style.display = "none";
+      if (statusBox) {
+        statusBox.style.display = "none";
+        statusBox.innerHTML = "";
+      }
+    };
+
+    const setStatus = (visible, text = "", pct = 0, isError = false) => {
+      if (!statusBox) return;
+      if (!visible) {
+        statusBox.style.display = "none";
+        statusBox.innerHTML = "";
+        return;
+      }
+      statusBox.style.display = "block";
+      statusBox.style.background = isError ? "rgba(220, 38, 38, 0.09)" : "rgba(37, 99, 235, 0.08)";
+      statusBox.style.border = `1px solid ${isError ? "rgba(220, 38, 38, 0.35)" : "rgba(37, 99, 235, 0.3)"}`;
+      statusBox.style.color = isError ? "#b91c1c" : "var(--primary-color)";
+      statusBox.innerHTML = `
+        <div style="margin-bottom: ${pct > 0 ? "0.4rem" : "0"};">${escapeHtml(text)}</div>
+        ${pct > 0 ? `<div class="lecture-upload-progress-track"><div class="lecture-upload-progress-fill" style="width: ${Math.min(100, Math.max(0, pct))}%;"></div></div>` : ""}
+      `;
+    };
+
+    closeBtn?.addEventListener("click", closeModal);
+    cancelBtn?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    pdfInput?.addEventListener("change", () => {
+      const f = pdfInput.files?.[0];
+      if (!f) {
+        if (pdfFeedback) pdfFeedback.textContent = "";
+        return;
+      }
+      const check = validateLectureFile(f, "pdf");
+      if (!check.valid) {
+        if (pdfFeedback) {
+          pdfFeedback.style.color = "#dc2626";
+          pdfFeedback.textContent = check.error;
+        }
+        pdfInput.value = "";
+      } else {
+        if (removePdfCb) removePdfCb.checked = false;
+        if (pdfFeedback) {
+          pdfFeedback.style.color = "#059669";
+          pdfFeedback.textContent = `✔️ ملف PDF جديد جاهز: ${f.name} (${check.sizeLabel})`;
+        }
+      }
+    });
+
+    audioInput?.addEventListener("change", () => {
+      const f = audioInput.files?.[0];
+      if (!f) {
+        if (audioFeedback) audioFeedback.textContent = "";
+        return;
+      }
+      const allowPreCompression = autoCompressCb ? autoCompressCb.checked : true;
+      const check = validateLectureFile(f, "audio", { allowPreCompression });
+      if (!check.valid) {
+        if (audioFeedback) {
+          audioFeedback.style.color = "#dc2626";
+          audioFeedback.textContent = check.error;
+        }
+        audioInput.value = "";
+      } else if (audioFeedback) {
+        audioFeedback.style.color = "#059669";
+        audioFeedback.textContent = `✔️ ملف صوتي بديل جاهز: ${f.name} (${check.sizeLabel})`;
+      }
+    });
+
+    saveBtn?.addEventListener("click", async () => {
+      const id = document.getElementById("edit-lecture-id")?.value?.trim();
+      const stage = document.getElementById("edit-lecture-stage")?.value?.trim();
+      const section = document.getElementById("edit-lecture-section")?.value?.trim() || null;
+      const subject = document.getElementById("edit-lecture-subject")?.value?.trim();
+      const title = document.getElementById("edit-lecture-title")?.value?.trim();
+      const description = document.getElementById("edit-lecture-desc")?.value?.trim() || "";
+
+      if (!id || !stage || !subject || !title) {
+        this.showToast("يرجى تعبئة المرحلة والمادة وعنوان المحاضرة", "error");
+        return;
+      }
+
+      const existing = this._adminLecturesCache?.find((l) => l.id === id);
+      const supabase = window.getSupabaseClient();
+      if (!supabase) {
+        this.showToast("خطأ: تعذر الاتصال بالسيرفر", "error");
+        return;
+      }
+
+      const newPdfFile = pdfInput?.files?.[0] || null;
+      const newAudioFile = audioInput?.files?.[0] || null;
+      const shouldRemovePdf = Boolean(removePdfCb?.checked) && !newPdfFile;
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = "جاري حفظ التعديلات...";
+      this.showLoading();
+
+      try {
+        const updatePayload = {
+          stage,
+          section,
+          subject,
+          title,
+          description,
+          updated_at: new Date().toISOString(),
+        };
+
+        let oldPdfToDelete = null;
+        let oldAudioToDelete = null;
+
+        if (newPdfFile) {
+          setStatus(true, `جاري رفع ملف PDF: ${newPdfFile.name}...`, 25);
+          const pdfPath = buildSafeStoragePath("pdf", newPdfFile.name, "pdf", 0);
+          await uploadStorageWithRetry(supabase, pdfPath, newPdfFile, "application/pdf");
+          updatePayload.pdf_path = pdfPath;
+          updatePayload.pdf_name = newPdfFile.name;
+          updatePayload.pdf_size = newPdfFile.size;
+          if (existing?.pdf_path) oldPdfToDelete = existing.pdf_path;
+        } else if (shouldRemovePdf) {
+          updatePayload.pdf_path = null;
+          updatePayload.pdf_name = null;
+          updatePayload.pdf_size = 0;
+          if (existing?.pdf_path) oldPdfToDelete = existing.pdf_path;
+        }
+
+        if (newAudioFile) {
+          let fileToUpload = newAudioFile;
+          let duration = await extractAudioDuration(newAudioFile);
+          if (autoCompressCb ? autoCompressCb.checked : true) {
+            setStatus(true, `🗜️ جاري ضغط الملف الصوتي الجديد...`, 40);
+            const compRes = await compressLectureAudio(newAudioFile, {
+              durationHint: duration,
+              onProgress: (pct) => setStatus(true, `🗜️ جاري ضغط الصوت — ${pct}%`, 40 + Math.round(pct * 0.35)),
+            });
+            fileToUpload = compRes.file;
+            if (compRes.duration > 0) duration = compRes.duration;
+          }
+          if (fileToUpload.size > MAX_LECTURE_FILE_BYTES) {
+            throw new Error(`حجم الصوت (${formatLectureSize(fileToUpload.size)}) يتجاوز الحد الأقصى (${MAX_LECTURE_FILE_MB} ميغابايت).`);
+          }
+          setStatus(true, `⬆️ جاري رفع الصوت البديل (${formatLectureSize(fileToUpload.size)})...`, 80);
+          const audioPath = buildSafeStoragePath("audio", fileToUpload.name, "mp3", 0);
+          await uploadStorageWithRetry(supabase, audioPath, fileToUpload, resolveAudioUploadMime(fileToUpload));
+          updatePayload.audio_path = audioPath;
+          updatePayload.audio_size = fileToUpload.size;
+          updatePayload.audio_duration = duration;
+          if (existing?.audio_path) oldAudioToDelete = existing.audio_path;
+        }
+
+        setStatus(true, "جاري تحديث بيانات المحاضرة...", 92);
+        const { error: updErr } = await supabase
+          .from("class_lectures")
+          .update(updatePayload)
+          .eq("id", id);
+        if (updErr) throw updErr;
+
+        // Clean up replaced storage files ONLY AFTER DB update succeeds
+        if (oldPdfToDelete && oldPdfToDelete !== updatePayload.pdf_path) {
+          await supabase.storage.from("lectures_media").remove([oldPdfToDelete]).catch(() => {});
+        }
+        if (oldAudioToDelete && oldAudioToDelete !== updatePayload.audio_path) {
+          await supabase.storage.from("lectures_media").remove([oldAudioToDelete]).catch(() => {});
+        }
+
+        this._adminSelectedLectureSubject = subject;
+        closeModal();
+        this.showToast("تم حفظ تعديلات المحاضرة بنجاح ✅", "success", 3500);
+        await this.loadAdminLectures();
+      } catch (err) {
+        console.error("Edit lecture error:", err);
+        const msg = err?.message || String(err);
+        setStatus(true, "تعذر حفظ التعديلات: " + msg, 0, true);
+        this.showToast("خطأ أثناء التعديل: " + msg, "error", 5000);
+      } finally {
+        this.hideLoading();
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 حفظ التعديلات";
+      }
+    });
+  }
+
+  openEditLectureModal(id) {
+    const lecture = this._adminLecturesCache?.find((l) => l.id === id);
+    const modal = document.getElementById("edit-lecture-modal");
+    if (!lecture || !modal) return;
+
+    this._pauseAllLectureAudios();
+    document.getElementById("edit-lecture-id").value = lecture.id;
+    const stageEl = document.getElementById("edit-lecture-stage");
+    if (stageEl) stageEl.value = lecture.stage || "المرحلة الأولى";
+    const sectionEl = document.getElementById("edit-lecture-section");
+    if (sectionEl) sectionEl.value = lecture.section || "";
+    const subjectEl = document.getElementById("edit-lecture-subject");
+    if (subjectEl) subjectEl.value = lecture.subject || "";
+    const titleEl = document.getElementById("edit-lecture-title");
+    if (titleEl) titleEl.value = lecture.title || "";
+    const descEl = document.getElementById("edit-lecture-desc");
+    if (descEl) descEl.value = lecture.description || "";
+
+    const curPdfEl = document.getElementById("edit-lecture-current-pdf");
+    const rmPdfWrap = document.getElementById("edit-lecture-remove-pdf-wrap");
+    const rmPdfCb = document.getElementById("edit-lecture-remove-pdf");
+    if (rmPdfCb) rmPdfCb.checked = false;
+    if (lecture.pdf_path) {
+      if (curPdfEl) {
+        curPdfEl.textContent = `الملف الحالي: ${lecture.pdf_name || "ملخص PDF"} (${formatLectureSize(lecture.pdf_size || 0)})`;
+      }
+      if (rmPdfWrap) rmPdfWrap.style.display = "inline-flex";
+    } else {
+      if (curPdfEl) curPdfEl.textContent = "لا يوجد ملف PDF مرفق حالياً — يمكنكِ إرفاق ملف الآن بدون إعادة رفع الصوت.";
+      if (rmPdfWrap) rmPdfWrap.style.display = "none";
+    }
+
+    const curAudioEl = document.getElementById("edit-lecture-current-audio");
+    if (curAudioEl) {
+      curAudioEl.textContent = lecture.audio_path
+        ? `الصوت الحالي محفوظ (${formatLectureSize(lecture.audio_size || 0)}${lecture.audio_duration ? ` • ${formatLectureDuration(lecture.audio_duration)}` : ""}) — اتركيه فارغاً للإبقاء عليه كما هو.`
+        : "لا يوجد ملف صوتي حالياً — يمكنكِ إرفاق صوت الآن.";
+    }
+
+    const pdfInput = document.getElementById("edit-lecture-pdf-file");
+    const pdfFb = document.getElementById("edit-lecture-pdf-feedback");
+    const audioInput = document.getElementById("edit-lecture-audio-file");
+    const audioFb = document.getElementById("edit-lecture-audio-feedback");
+    const statusBox = document.getElementById("edit-lecture-status");
+    if (pdfInput) pdfInput.value = "";
+    if (pdfFb) pdfFb.textContent = "";
+    if (audioInput) audioInput.value = "";
+    if (audioFb) audioFb.textContent = "";
+    if (statusBox) {
+      statusBox.style.display = "none";
+      statusBox.innerHTML = "";
+    }
+
+    modal.style.display = "flex";
   }
 
   _getLectureSubjectIcon(subject) {
@@ -6602,7 +6869,10 @@ class AppViewManager {
               <span style="font-weight: 800; font-size: 0.95rem; color: var(--text-main);">${escapeHtml(l.title)}</span>
               <span style="font-size: 0.8rem; color: var(--text-muted); background: var(--bg-hover); padding: 2px 8px; border-radius: 10px;">${escapeHtml(l.stage)}${l.section ? ` / شعبة ${escapeHtml(l.section)}` : ""}</span>
             </div>
-            <button type="button" class="btn-danger btn-delete-lecture" data-id="${l.id}" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 6px;">حذف 🗑️</button>
+            <div style="display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0;">
+              <button type="button" class="btn-edit-lecture" data-edit-id="${l.id}">تعديل ✏️</button>
+              <button type="button" class="btn-danger btn-delete-lecture" data-id="${l.id}" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 6px;">حذف 🗑️</button>
+            </div>
           </div>
           ${l.description ? `<p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.4rem 0;">${escapeHtml(l.description)}</p>` : ""}
           <div style="display: flex; gap: 1rem; align-items: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; flex-wrap: wrap;">
@@ -6619,6 +6889,13 @@ class AppViewManager {
         </div>
       `;
     }).join("");
+
+    container.querySelectorAll(".btn-edit-lecture").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const id = e.currentTarget.dataset.editId;
+        this.openEditLectureModal(id);
+      });
+    });
 
     container.querySelectorAll(".btn-preview-admin-lecture").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -6647,13 +6924,13 @@ class AppViewManager {
         slot.innerHTML = `
           <div class="admin-student-preview-frame">
             <div class="admin-student-preview-badge">👩‍🎓 معاينة مباشرة كما تراها وتسمعها الطالبات</div>
-            ${this._buildStudentLectureCardHtml(lecture)}
+            ${this._buildStudentLectureCardHtml(lecture, { isPreview: true })}
           </div>
         `;
         slot.style.display = "block";
         button.classList.add("active");
         button.textContent = "✕ إغلاق المعاينة";
-        this._bindLectureMediaControls(slot);
+        this._bindLectureMediaControls(slot, { trackStudentProgress: false });
       });
     });
 
@@ -6795,6 +7072,7 @@ class AppViewManager {
     }
 
     const groups = groupLecturesBySubject(lectures);
+    const progressMap = loadLectureProgressMap(this.currentStudent);
     const selectedSubject = this._studentSelectedSubject;
 
     // View 1: Dedicated Subject Folders (Fiqh alone, Aqa'id alone, Mantiq alone...)
@@ -6805,7 +7083,28 @@ class AppViewManager {
         filtersContainer.innerHTML = "";
       }
 
+      const lastInProgress = findLastInProgressLecture(lectures, progressMap);
+      const continueBannerHtml = lastInProgress
+        ? `
+          <div class="lecture-continue-banner">
+            <div>
+              <div style="font-size: 0.78rem; font-weight: 800; color: var(--primary-color);">⏱️ متابعة من حيث توقفتِ</div>
+              <div style="font-weight: 800; font-size: 0.95rem; color: var(--text-main); margin-top: 2px;">
+                ${this._getLectureSubjectIcon(lastInProgress.lecture.subject)} ${escapeHtml(lastInProgress.lecture.subject)} — ${escapeHtml(lastInProgress.lecture.title)}
+              </div>
+              <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">
+                آخر موضع محفوظ: <strong>${formatLectureDuration(lastInProgress.progress.currentTime)}</strong>${lastInProgress.progress.duration > 0 ? ` / ${formatLectureDuration(lastInProgress.progress.duration)}` : ""}
+              </div>
+            </div>
+            <button type="button" class="lecture-continue-btn" id="btn-continue-last-lecture" data-subject="${escapeHtml(lastInProgress.lecture.subject)}" data-lecture-id="${lastInProgress.lecture.id}">
+              ▶ إكمال الدرس
+            </button>
+          </div>
+        `
+        : "";
+
       container.innerHTML = `
+        ${continueBannerHtml}
         <div class="lecture-folders-intro">
           <span>📂 اختاري المادة الدراسية لتصفّح دروسها بشكل مستقل:</span>
           <input type="text" id="student-lectures-global-search" class="form-control lecture-inline-search" placeholder="🔍 أو ابحثي سريعاً باسم الدرس في كل المواد...">
@@ -6813,6 +7112,7 @@ class AppViewManager {
         <div id="student-subject-folders-grid" class="lecture-folders-grid">
           ${groups.map((g) => {
             const latestDate = g.latestAt ? new Date(g.latestAt).toLocaleDateString("ar-EG") : "";
+            const stats = getLecturesCompletionStats(g.lectures, progressMap);
             return `
               <button type="button" class="lecture-folder-card" data-open-subject="${escapeHtml(g.subject)}">
                 <div class="lecture-folder-top">
@@ -6825,6 +7125,17 @@ class AppViewManager {
                   ${g.pdfCount > 0 ? `<span>📄 ${g.pdfCount} PDF</span>` : ""}
                   ${latestDate ? `<span>📅 ${latestDate}</span>` : ""}
                 </div>
+                ${stats.completedCount > 0 || stats.inProgressCount > 0 ? `
+                  <div class="lecture-folder-progress">
+                    <div class="lecture-folder-progress-text">
+                      <span>✅ ${stats.completedCount} / ${stats.total} تم الاستماع</span>
+                      <span>${stats.percent}%</span>
+                    </div>
+                    <div class="lecture-folder-progress-track">
+                      <div class="lecture-folder-progress-fill" style="width: ${stats.percent}%;"></div>
+                    </div>
+                  </div>
+                ` : ""}
                 <div class="lecture-folder-cta">فتح دروس المادة ←</div>
               </button>
             `;
@@ -6832,6 +7143,14 @@ class AppViewManager {
         </div>
         <div id="student-global-search-results" style="display: none; flex-direction: column; gap: 1rem;"></div>
       `;
+
+      document.getElementById("btn-continue-last-lecture")?.addEventListener("click", (e) => {
+        const subj = e.currentTarget.dataset.subject;
+        const lecId = e.currentTarget.dataset.lectureId;
+        this._studentSelectedSubject = subj;
+        this._scrollToLectureId = lecId;
+        this.renderStudentLectures(lectures);
+      });
 
       container.querySelectorAll("[data-open-subject]").forEach((card) => {
         card.addEventListener("click", (e) => {
@@ -6873,6 +7192,7 @@ class AppViewManager {
 
     // View 2: Inside a specific subject folder
     const currentGroup = groups.find((g) => g.subject === selectedSubject);
+    const subjectStats = getLecturesCompletionStats(currentGroup.lectures, progressMap);
     if (filtersContainer) {
       filtersContainer.style.display = "flex";
       filtersContainer.innerHTML = `
@@ -6899,11 +7219,15 @@ class AppViewManager {
 
     container.innerHTML = `
       <div class="lecture-subject-banner">
-        <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-          <span style="font-size: 1.4rem;">${this._getLectureSubjectIcon(currentGroup.subject)}</span>
-          <div>
-            <div style="font-weight: 800; font-size: 1.05rem; color: var(--primary-color);">دروس مادة ${escapeHtml(currentGroup.subject)}</div>
-            <div style="font-size: 0.8rem; color: var(--text-muted);">${currentGroup.count} محاضرة متاحة في هذه المادة</div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+            <span style="font-size: 1.4rem;">${this._getLectureSubjectIcon(currentGroup.subject)}</span>
+            <div>
+              <div style="font-weight: 800; font-size: 1.05rem; color: var(--primary-color);">دروس مادة ${escapeHtml(currentGroup.subject)}</div>
+              <div id="student-subject-completion-text" style="font-size: 0.8rem; color: var(--text-muted);">
+                ${currentGroup.count} محاضرة متاحة • ✅ تم الاستماع لـ <strong>${subjectStats.completedCount}</strong> من ${subjectStats.total} (${subjectStats.percent}%)
+              </div>
+            </div>
           </div>
         </div>
         <input type="text" id="student-subject-lecture-search" class="form-control lecture-inline-search" placeholder="ابحثي داخل دروس ${escapeHtml(currentGroup.subject)}...">
@@ -6913,6 +7237,14 @@ class AppViewManager {
 
     const itemsEl = document.getElementById("student-subject-lectures-items");
     this.renderStudentLecturesList(currentGroup.lectures, itemsEl);
+
+    if (this._scrollToLectureId) {
+      const targetCard = itemsEl?.querySelector(`.lecture-card[data-lecture-id="${this._scrollToLectureId}"]`);
+      this._scrollToLectureId = null;
+      if (targetCard) {
+        setTimeout(() => targetCard.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+      }
+    }
 
     const subjectSearch = document.getElementById("student-subject-lecture-search");
     if (subjectSearch && itemsEl) {
@@ -6935,28 +7267,54 @@ class AppViewManager {
     }
   }
 
-  _buildStudentLectureCardHtml(l) {
+  _updateCurrentSubjectCompletionBanner() {
+    const el = document.getElementById("student-subject-completion-text");
+    if (!el || !this._studentLecturesCache || !this._studentSelectedSubject) return;
+    const subjectLectures = this._studentLecturesCache.filter(
+      (l) => (String(l.subject || "").trim() || "مواد عامة") === this._studentSelectedSubject
+    );
+    const stats = getLecturesCompletionStats(subjectLectures, loadLectureProgressMap(this.currentStudent));
+    el.innerHTML = `${stats.total} محاضرة متاحة • ✅ تم الاستماع لـ <strong>${stats.completedCount}</strong> من ${stats.total} (${stats.percent}%)`;
+  }
+
+  _buildStudentLectureCardHtml(l, { isPreview = false } = {}) {
     const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
     const hasAudio = !!l.audio_path;
     const hasPdf = !!l.pdf_path;
     const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
     const storedDur = Number(l.audio_duration) || 0;
 
+    const progress = !isPreview ? getLectureProgress(this.currentStudent, l.id) : null;
+    const isCompleted = Boolean(progress?.completed);
+    const resumeSec = !isPreview ? getResumeSeconds(progress) : 0;
+    const displayDur = storedDur || Number(progress?.duration) || 0;
+    const initialPct = resumeSec > 0 && displayDur > 0 ? Math.max(0, Math.min(100, (resumeSec / displayDur) * 100)) : 0;
+
     return `
-      <div class="lecture-card" data-lecture-id="${l.id}">
+      <div class="lecture-card ${isCompleted ? "lecture-card-completed" : ""}" data-lecture-id="${l.id}">
         <div class="lecture-card-header">
           <div>
             <span class="lecture-subject-tag">${this._getLectureSubjectIcon(l.subject)} ${escapeHtml(l.subject)}</span>
             <h3 style="margin: 0.4rem 0 0.2rem 0; font-size: 1.05rem; font-weight: 800; color: var(--text-main);">${escapeHtml(l.title)}</h3>
             <span style="font-size: 0.78rem; color: var(--text-muted);">📅 تاريخ النشر: ${createdDate}</span>
           </div>
+          ${!isPreview ? `
+            <div class="lecture-status-strip">
+              <span class="lecture-resume-badge" style="display: ${!isCompleted && resumeSec > 0 ? "inline-flex" : "none"};">
+                ⏱️ متابعة من ${formatLectureDuration(resumeSec)}
+              </span>
+              <button type="button" class="lecture-done-toggle-btn ${isCompleted ? "is-completed" : ""}" data-toggle-done-id="${l.id}" title="تبديل حالة الاستماع للدرس">
+                ${isCompleted ? "✅ تم الاستماع" : "☑️ تحديد كمستمع"}
+              </button>
+            </div>
+          ` : ""}
         </div>
 
         ${l.description ? `<p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.6; margin: 0.4rem 0 0.8rem 0;">${escapeHtml(l.description)}</p>` : ""}
 
         ${hasAudio ? `
-          <!-- Protected In-App Audio Player (Pause, Rewind -15s, Forward +15s, Touch Scrubbing, Speed) -->
-          <div class="custom-voice-player" oncontextmenu="return false;" ondragstart="return false;" data-audio-path="${escapeHtml(l.audio_path)}" data-audio-duration="${storedDur}">
+          <!-- Protected In-App Audio Player (Pause, Rewind -15s, Forward +15s, Touch Scrubbing, Resume, Speed) -->
+          <div class="custom-voice-player" oncontextmenu="return false;" ondragstart="return false;" data-lecture-id="${l.id}" data-audio-path="${escapeHtml(l.audio_path)}" data-audio-duration="${displayDur}" data-resume-at="${resumeSec}">
             <div class="voice-controls-row">
               <button type="button" class="voice-play-btn" aria-label="تشغيل المحاضرة" title="تشغيل / إيقاف مؤقت">
                 <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
@@ -6973,10 +7331,10 @@ class AppViewManager {
               <button type="button" class="voice-speed-pill" title="تغيير سرعة الصوت">1x</button>
             </div>
             <div class="voice-progress-box">
-              <input type="range" class="voice-seek-slider" min="0" max="1000" value="0" step="1" dir="rtl" aria-label="شريط تقديم وترجيع الصوت" style="--progress: 0%;">
+              <input type="range" class="voice-seek-slider" min="0" max="1000" value="${Math.round(initialPct * 10)}" step="1" dir="rtl" aria-label="شريط تقديم وترجيع الصوت" style="--progress: ${initialPct}%;">
               <div class="voice-time-row">
-                <span class="voice-time-current">00:00</span>
-                <span class="voice-time-total">${storedDur > 0 ? formatLectureDuration(storedDur) : "--:--"}</span>
+                <span class="voice-time-current">${formatLectureDuration(resumeSec)}</span>
+                <span class="voice-time-total">${displayDur > 0 ? formatLectureDuration(displayDur) : "--:--"}</span>
               </div>
             </div>
             <div class="voice-protection-note">
@@ -7001,11 +7359,11 @@ class AppViewManager {
     const container = targetContainer || document.getElementById("student-lectures-container");
     if (!container) return;
 
-    container.innerHTML = lectures.map((l) => this._buildStudentLectureCardHtml(l)).join("");
-    this._bindLectureMediaControls(container);
+    container.innerHTML = lectures.map((l) => this._buildStudentLectureCardHtml(l, { isPreview: false })).join("");
+    this._bindLectureMediaControls(container, { trackStudentProgress: true });
   }
 
-  _bindLectureMediaControls(container) {
+  _bindLectureMediaControls(container, { trackStudentProgress = false } = {}) {
     if (!container) return;
 
     const resolveLectureMediaUrl = async (path) => {
@@ -7019,8 +7377,46 @@ class AppViewManager {
       return pubData?.publicUrl || "";
     };
 
-    // Bind protected audio players with rock-solid pause/play, -15s/+15s skip, and touch drag scrubbing
+    const syncCardProgressBadges = (cardEl, entry) => {
+      if (!cardEl || !entry) return;
+      const doneBtn = cardEl.querySelector(".lecture-done-toggle-btn");
+      const resumeBadge = cardEl.querySelector(".lecture-resume-badge");
+      const completed = Boolean(entry.completed);
+      const resumeSec = getResumeSeconds(entry);
+
+      cardEl.classList.toggle("lecture-card-completed", completed);
+      if (doneBtn) {
+        doneBtn.classList.toggle("is-completed", completed);
+        doneBtn.textContent = completed ? "✅ تم الاستماع" : "☑️ تحديد كمستمع";
+      }
+      if (resumeBadge) {
+        if (!completed && resumeSec > 0) {
+          resumeBadge.style.display = "inline-flex";
+          resumeBadge.textContent = `⏱️ متابعة من ${formatLectureDuration(resumeSec)}`;
+        } else {
+          resumeBadge.style.display = "none";
+        }
+      }
+      this._updateCurrentSubjectCompletionBanner();
+    };
+
+    // Bind manual "تم الاستماع" toggle buttons for students
+    if (trackStudentProgress) {
+      container.querySelectorAll(".lecture-done-toggle-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          const id = e.currentTarget.dataset.toggleDoneId;
+          const cardEl = e.currentTarget.closest(".lecture-card");
+          const current = getLectureProgress(this.currentStudent, id);
+          const nextEntry = setLectureCompleted(this.currentStudent, id, !current?.completed);
+          syncCardProgressBadges(cardEl, nextEntry);
+        });
+      });
+    }
+
+    // Bind protected audio players with rock-solid pause/play, -15s/+15s skip, touch drag scrubbing & auto-resume
     container.querySelectorAll(".custom-voice-player").forEach((playerEl) => {
+      const cardEl = playerEl.closest(".lecture-card");
+      const lectureId = playerEl.dataset.lectureId || cardEl?.dataset.lectureId || "";
       const playBtn = playerEl.querySelector(".voice-play-btn");
       const playIcon = playerEl.querySelector(".icon-play");
       const pauseIcon = playerEl.querySelector(".icon-pause");
@@ -7041,6 +7437,8 @@ class AppViewManager {
       let wantPlay = false;
       let isSeeking = false;
       let hasRetriedSignedUrl = false;
+      let pendingResumeSec = trackStudentProgress ? (Number(playerEl.dataset.resumeAt) || 0) : 0;
+      let lastSavedAtMs = 0;
       const speeds = [1, 1.25, 1.5, 2];
       let speedIdx = 0;
 
@@ -7059,6 +7457,17 @@ class AppViewManager {
           }
         } catch (_) {}
         return storedDuration;
+      };
+
+      const persistProgress = ({ forceCompleted = false, overrideCurrent = null, throttled = false } = {}) => {
+        if (!trackStudentProgress || !lectureId) return;
+        const now = Date.now();
+        if (throttled && now - lastSavedAtMs < 3000) return;
+        lastSavedAtMs = now;
+        const cur = overrideCurrent !== null ? overrideCurrent : (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+        const dur = getEffectiveDuration();
+        const entry = saveLecturePlaybackPosition(this.currentStudent, lectureId, cur, dur, { forceCompleted });
+        if (entry) syncCardProgressBadges(cardEl, entry);
       };
 
       const syncUiState = () => {
@@ -7085,6 +7494,17 @@ class AppViewManager {
         }
       };
 
+      const applyPendingResumeIfAny = () => {
+        if (pendingResumeSec < 5) return;
+        const dur = getEffectiveDuration();
+        const target = dur > 0 ? Math.min(Math.max(0, dur - 3), pendingResumeSec) : pendingResumeSec;
+        pendingResumeSec = 0;
+        if (target >= 5) {
+          try { audio.currentTime = target; } catch (_) {}
+          updateProgressDisplay(target);
+        }
+      };
+
       const ensureLoaded = async () => {
         if (isLoaded && audio.src) return true;
         if (loadPromise) return loadPromise;
@@ -7108,6 +7528,7 @@ class AppViewManager {
       };
 
       const seekToSeconds = async (targetSec) => {
+        pendingResumeSec = 0;
         if (!isLoaded) {
           const ok = await ensureLoaded();
           if (!ok) return;
@@ -7119,6 +7540,7 @@ class AppViewManager {
             audio.currentTime = clamped;
           } catch (_) {}
           updateProgressDisplay(clamped);
+          persistProgress({ overrideCurrent: clamped });
         };
         if (audio.readyState >= 1) {
           applySeek();
@@ -7135,15 +7557,14 @@ class AppViewManager {
       });
 
       playBtn?.addEventListener("click", async () => {
-        // Immediate guaranteed pause / cancel if playing or currently loading to play
         if (!audio.paused || wantPlay) {
           wantPlay = false;
           audio.pause();
+          persistProgress();
           syncUiState();
           return;
         }
 
-        // Pause every other audio player
         document.querySelectorAll(".voice-hidden-audio").forEach((otherAudio) => {
           if (otherAudio !== audio && !otherAudio.paused) {
             otherAudio.pause();
@@ -7163,6 +7584,14 @@ class AppViewManager {
           return;
         }
 
+        if (pendingResumeSec >= 5) {
+          if (audio.readyState >= 1) {
+            applyPendingResumeIfAny();
+          } else {
+            audio.addEventListener("loadedmetadata", applyPendingResumeIfAny, { once: true });
+          }
+        }
+
         audio.playbackRate = speeds[speedIdx];
         try {
           await audio.play();
@@ -7177,17 +7606,20 @@ class AppViewManager {
       });
 
       rewindBtn?.addEventListener("click", async () => {
-        const target = computeSeekTarget(audio.currentTime, getEffectiveDuration(), -AUDIO_SKIP_SECONDS, storedDuration);
+        const baseCur = isLoaded ? audio.currentTime : (pendingResumeSec || 0);
+        const target = computeSeekTarget(baseCur, getEffectiveDuration(), -AUDIO_SKIP_SECONDS, storedDuration);
         await seekToSeconds(target);
       });
 
       forwardBtn?.addEventListener("click", async () => {
-        const target = computeSeekTarget(audio.currentTime, getEffectiveDuration(), AUDIO_SKIP_SECONDS, storedDuration);
+        const baseCur = isLoaded ? audio.currentTime : (pendingResumeSec || 0);
+        const target = computeSeekTarget(baseCur, getEffectiveDuration(), AUDIO_SKIP_SECONDS, storedDuration);
         await seekToSeconds(target);
       });
 
       slider?.addEventListener("input", () => {
         isSeeking = true;
+        pendingResumeSec = 0;
         const val = Number(slider.value) || 0;
         const pct = Math.max(0, Math.min(100, val / 10));
         slider.style.setProperty("--progress", `${pct}%`);
@@ -7202,6 +7634,7 @@ class AppViewManager {
         const val = Number(slider?.value) || 0;
         const ratio = Math.max(0, Math.min(1, val / 1000));
         isSeeking = false;
+        pendingResumeSec = 0;
         if (!isLoaded) {
           const ok = await ensureLoaded();
           if (!ok) return;
@@ -7212,6 +7645,7 @@ class AppViewManager {
             const target = ratio * dur;
             try { audio.currentTime = target; } catch (_) {}
             updateProgressDisplay(target);
+            persistProgress({ overrideCurrent: target });
           }
         };
         if (audio.readyState >= 1) {
@@ -7225,7 +7659,6 @@ class AppViewManager {
       slider?.addEventListener("pointerup", () => commitSliderSeek(false));
       slider?.addEventListener("touchend", () => commitSliderSeek(false));
 
-      // Sync UI strictly from real HTMLAudioElement lifecycle events
       audio.addEventListener("play", () => {
         wantPlay = true;
         syncUiState();
@@ -7236,6 +7669,7 @@ class AppViewManager {
       });
       audio.addEventListener("pause", () => {
         wantPlay = false;
+        if (isLoaded && !audio.ended) persistProgress();
         syncUiState();
       });
       audio.addEventListener("waiting", () => {
@@ -7246,10 +7680,20 @@ class AppViewManager {
         }
       });
       audio.addEventListener("canplay", syncUiState);
-      audio.addEventListener("loadedmetadata", () => updateProgressDisplay());
-      audio.addEventListener("durationchange", () => updateProgressDisplay());
+      audio.addEventListener("loadedmetadata", () => {
+        if (pendingResumeSec >= 5 && wantPlay) applyPendingResumeIfAny();
+        else if (pendingResumeSec < 5) updateProgressDisplay();
+      });
+      audio.addEventListener("durationchange", () => {
+        if (pendingResumeSec < 5) updateProgressDisplay();
+      });
       audio.addEventListener("timeupdate", () => {
-        if (!isSeeking) updateProgressDisplay();
+        if (!isSeeking) {
+          updateProgressDisplay();
+          if (!audio.paused && audio.currentTime >= 5) {
+            persistProgress({ throttled: true });
+          }
+        }
       });
       audio.addEventListener("ended", () => {
         wantPlay = false;
@@ -7259,9 +7703,9 @@ class AppViewManager {
           slider.style.setProperty("--progress", "0%");
         }
         if (currentText) currentText.textContent = "00:00";
+        persistProgress({ forceCompleted: true, overrideCurrent: 0 });
       });
 
-      // Refresh signed URL once if it expires during a long pause (> 1 hour)
       audio.addEventListener("error", async () => {
         if (!isLoaded || hasRetriedSignedUrl) {
           wantPlay = false;
