@@ -1261,13 +1261,17 @@
 
  <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 0.55rem;">
  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
- <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">أو اختاري ملفاً صوتياً واحداً أو عدة ملفات صوتية دفعة واحدة (حد أقصى 50 ميغابايت لكل ملف):</span>
+ <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">أو اختاري ملفاً صوتياً واحداً أو عدة ملفات صوتية دفعة واحدة (يُضغط تلقائياً لتقليل الحجم قبل الرفع):</span>
  <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
  <button type="button" id="btn-add-more-audio" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem;">➕ إضافة صوتيات أخرى</button>
  <button type="button" id="btn-clear-audio-queue" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem; color: #dc2626;">مسح القائمة</button>
  </div>
  </div>
  <input type="file" id="lecture-audio-upload-file" multiple accept="audio/*,.opus,.m4a,.mp3,.ogg,.oga,.webm,.wav,.aac,.amr,.3gp,.flac" style="font-size: 0.85rem; width: 100%; max-width: 100%;">
+ <label class="lecture-compress-toggle">
+ <input type="checkbox" id="lecture-audio-auto-compress" checked>
+ <span>🗜️ <strong>ضغط الصوتيات تلقائياً قبل الرفع</strong> — يقلل الحجم حتى 80% لتوفير مساحة التخزين وتسريع الرفع والتشغيل (MP3 واضح للشرح الصوتي)</span>
+ </label>
  <div id="lecture-audio-file-feedback" style="font-size: 0.82rem; color: var(--text-muted);"></div>
  <div id="lecture-audio-queue-container" class="lecture-audio-queue" style="display: none;"></div>
  </div>

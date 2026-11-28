@@ -16,6 +16,7 @@ import {
   groupLecturesBySubject,
   getSupportedRecorderMimeType,
 } from "./lectureMedia.js";
+import { compressLectureAudio } from "./audioCompressor.js";
 
 import "../src_old/domain/entities/Exam.js";
 import "../src_old/domain/entities/Question.js";
@@ -5791,6 +5792,7 @@ class AppViewManager {
     const recordMicIcon = document.getElementById("record-mic-icon");
     const recordBtnText = document.getElementById("record-btn-text");
     const uploadAudioInput = document.getElementById("lecture-audio-upload-file");
+    const autoCompressCheckbox = document.getElementById("lecture-audio-auto-compress");
     const audioFeedback = document.getElementById("lecture-audio-file-feedback");
     const audioQueueContainer = document.getElementById("lecture-audio-queue-container");
     const btnAddMoreAudio = document.getElementById("btn-add-more-audio");
@@ -6152,8 +6154,9 @@ class AppViewManager {
         const nextQueue = shouldAppend ? [...audioQueue] : [];
         const rejected = [];
 
+        const allowPreCompression = autoCompressCheckbox ? autoCompressCheckbox.checked : true;
         for (const file of picked) {
-          const check = validateLectureFile(file, "audio");
+          const check = validateLectureFile(file, "audio", { allowPreCompression });
           if (!check.valid) {
             rejected.push(`${file.name}: ${check.error}`);
             continue;
@@ -6291,6 +6294,10 @@ class AppViewManager {
             const total = audioQueue.length;
             const failedItems = [];
             let publishedCount = 0;
+            let totalOriginalBytes = 0;
+            let totalFinalBytes = 0;
+            let compressedFilesCount = 0;
+            const shouldAutoCompress = autoCompressCheckbox ? autoCompressCheckbox.checked : true;
 
             for (let i = 0; i < total; i++) {
               const item = audioQueue[i];
@@ -6299,18 +6306,53 @@ class AppViewManager {
                   ? (baseTitle || item.title?.trim() || deriveLectureTitleFromFile(item.file.name, "", 0, 1))
                   : (item.title?.trim() || deriveLectureTitleFromFile(item.file.name, baseTitle, i, total));
 
-              const progressPct = Math.round(((i + 0.25) / total) * 100);
-              setUploadProgress(
-                true,
-                `جاري رفع ونشر المحاضرة ${i + 1} من ${total}: ${itemTitle} (${item.sizeLabel})...`,
-                progressPct
-              );
+              const stepBasePct = (i / total) * 100;
+              const stepSpanPct = 100 / total;
 
               try {
-                const uploadMime = resolveAudioUploadMime(item.file);
-                const storagePath = buildSafeStoragePath("audio", item.file.name, "mp3", i);
-                await uploadStorageWithRetry(supabase, storagePath, item.file, uploadMime);
-                const duration = item.duration || (await extractAudioDuration(item.file));
+                let fileToUpload = item.file;
+                let duration = item.duration || (await extractAudioDuration(item.file));
+                let compressionNote = "";
+
+                if (shouldAutoCompress) {
+                  setUploadProgress(
+                    true,
+                    `🗜️ جاري فحص وضغط الصوتية (${i + 1} من ${total}): ${itemTitle}...`,
+                    Math.round(stepBasePct + stepSpanPct * 0.1)
+                  );
+                  const compRes = await compressLectureAudio(item.file, {
+                    durationHint: duration,
+                    onProgress: (pct) => {
+                      setUploadProgress(
+                        true,
+                        `🗜️ جاري ضغط الصوتية (${i + 1} من ${total}): ${itemTitle} — ${pct}%`,
+                        Math.round(stepBasePct + stepSpanPct * (0.1 + (pct / 100) * 0.45))
+                      );
+                    },
+                  });
+                  fileToUpload = compRes.file;
+                  if (compRes.duration > 0) duration = compRes.duration;
+                  if (compRes.compressed) {
+                    compressedFilesCount += 1;
+                    compressionNote = ` — بعد الضغط: ${formatLectureSize(compRes.finalSize)} (توفير ${compRes.savedPercent}%)`;
+                  }
+                }
+
+                if (fileToUpload.size > MAX_LECTURE_FILE_BYTES) {
+                  throw new Error(
+                    `حجم الملف (${formatLectureSize(fileToUpload.size)}) لا يزال أكبر من الحد الأقصى (${MAX_LECTURE_FILE_MB} ميغابايت).`
+                  );
+                }
+
+                setUploadProgress(
+                  true,
+                  `⬆️ جاري رفع المحاضرة (${i + 1} من ${total}): ${itemTitle}${compressionNote || ` (${formatLectureSize(fileToUpload.size)})`}...`,
+                  Math.round(stepBasePct + stepSpanPct * 0.65)
+                );
+
+                const uploadMime = resolveAudioUploadMime(fileToUpload);
+                const storagePath = buildSafeStoragePath("audio", fileToUpload.name, "mp3", i);
+                await uploadStorageWithRetry(supabase, storagePath, fileToUpload, uploadMime);
 
                 const { error: insErr } = await supabase.from("class_lectures").insert([{
                   stage,
@@ -6320,13 +6362,16 @@ class AppViewManager {
                   description: desc,
                   audio_path: storagePath,
                   audio_duration: duration,
-                  audio_size: item.file.size,
+                  audio_size: fileToUpload.size,
                   pdf_path: i === 0 ? pdfPath : null,
                   pdf_name: i === 0 ? pdfName : null,
                   pdf_size: i === 0 ? pdfSize : 0,
                   created_by: this.currentUserId || "المشرف",
                 }]);
                 if (insErr) throw insErr;
+
+                totalOriginalBytes += item.file.size;
+                totalFinalBytes += fileToUpload.size;
                 publishedCount += 1;
               } catch (itemErr) {
                 console.error(`Failed uploading lecture item #${i + 1}:`, itemErr);
@@ -6340,12 +6385,17 @@ class AppViewManager {
 
             if (failedItems.length === 0) {
               setUploadProgress(false);
+              let savingsText = "";
+              if (compressedFilesCount > 0 && totalOriginalBytes > totalFinalBytes) {
+                const savedPct = Math.round(((totalOriginalBytes - totalFinalBytes) / totalOriginalBytes) * 100);
+                savingsText = ` • تم ضغط الصوت وتوفير ${savedPct}% (${formatLectureSize(totalOriginalBytes)} ← ${formatLectureSize(totalFinalBytes)})`;
+              }
               this.showToast(
-                publishedCount === 1
+                (publishedCount === 1
                   ? `تم نشر المحاضرة بنجاح لطالبات ${stage}`
-                  : `تم نشر ${publishedCount} محاضرات بنجاح في مادة ${subject} (${stage})`,
+                  : `تم نشر ${publishedCount} محاضرات بنجاح في مادة ${subject} (${stage})`) + savingsText,
                 "success",
-                4500
+                5500
               );
               if (titleInput) titleInput.value = "";
               const descInput = document.getElementById("lecture-desc");
