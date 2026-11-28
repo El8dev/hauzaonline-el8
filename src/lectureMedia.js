@@ -1,34 +1,71 @@
 /**
- * Lecture media validation, formatting, and codec helpers.
+ * Lecture media validation, formatting, MIME normalization, batch upload,
+ * audio seeking, and subject grouping helpers.
  * Keeps client-side limits aligned with the 50 MB Supabase `lectures_media` bucket.
  */
 
 export const MAX_LECTURE_FILE_MB = 50;
 export const MAX_LECTURE_FILE_BYTES = MAX_LECTURE_FILE_MB * 1024 * 1024;
 export const LECTURE_SIGNED_URL_TTL = 3600; // 1 hour to safely cover 30+ min lectures & seeks
+export const AUDIO_SKIP_SECONDS = 15;
 
 export const ALLOWED_AUDIO_MIME_TYPES = new Set([
   "audio/webm",
+  "video/webm",
   "audio/ogg",
+  "audio/x-ogg",
+  "audio/opus",
   "audio/mp4",
   "audio/x-m4a",
+  "audio/m4a",
+  "audio/mp4a-latm",
   "audio/aac",
+  "audio/x-aac",
+  "audio/vnd.dlna.adts",
   "audio/mpeg",
   "audio/mp3",
+  "audio/x-mpeg",
+  "audio/mpeg3",
+  "audio/x-mpeg-3",
   "audio/wav",
   "audio/x-wav",
+  "audio/amr",
+  "audio/3gpp",
+  "audio/3gpp2",
+  "audio/flac",
 ]);
 
 export const ALLOWED_AUDIO_EXTENSIONS = new Set([
   "webm",
   "ogg",
+  "oga",
   "opus",
   "mp4",
   "m4a",
   "aac",
   "mp3",
   "wav",
+  "amr",
+  "3gp",
+  "3gpp",
+  "flac",
 ]);
+
+const EXT_TO_MIME = {
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  m4a: "audio/mp4",
+  mp4: "audio/mp4",
+  webm: "audio/webm",
+  wav: "audio/wav",
+  aac: "audio/aac",
+  amr: "audio/amr",
+  "3gp": "audio/3gpp",
+  "3gpp": "audio/3gpp",
+  flac: "audio/flac",
+};
 
 /**
  * Format a byte count into a human-readable Arabic size string (KB or MB).
@@ -60,10 +97,84 @@ export function formatLectureDuration(totalSeconds) {
 }
 
 /**
+ * Resolve a safe Supabase-accepted audio Content-Type (never empty, never octet-stream, no ;codecs=).
+ * @param {{ name?: string, type?: string } | null | undefined} file
+ * @returns {string}
+ */
+export function resolveAudioUploadMime(file) {
+  const baseMime = (file?.type || "").split(";")[0].trim().toLowerCase();
+  if (baseMime === "video/webm") return "audio/webm";
+  if (baseMime && baseMime !== "application/octet-stream" && ALLOWED_AUDIO_MIME_TYPES.has(baseMime)) {
+    return baseMime;
+  }
+  const ext = (file?.name || "").split(".").pop()?.trim().toLowerCase() || "";
+  return EXT_TO_MIME[ext] || "audio/mpeg";
+}
+
+/**
+ * Build a collision-free ASCII storage path inside lectures_media.
+ * @param {"audio" | "pdf"} folder
+ * @param {string} originalName
+ * @param {string} fallbackExt
+ * @param {number} [batchIndex=0]
+ * @returns {string}
+ */
+export function buildSafeStoragePath(folder, originalName, fallbackExt = "mp3", batchIndex = 0) {
+  const nameStr = String(originalName || "");
+  const dotIdx = nameStr.lastIndexOf(".");
+  const rawBase = dotIdx > 0 ? nameStr.slice(0, dotIdx) : nameStr;
+  const rawExt = dotIdx > 0 ? nameStr.slice(dotIdx + 1).toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  const ext = rawExt || fallbackExt;
+
+  const cleanBase = rawBase
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .replace(/[_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+
+  const label = /[a-zA-Z0-9]/.test(cleanBase) ? cleanBase : (folder === "pdf" ? "summary" : "lecture");
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `${folder}/${Date.now()}_${batchIndex}_${rand}_${label}.${ext}`;
+}
+
+/**
+ * Strip file extension and normalize separators into a readable default lecture title.
+ * Detects Telegram/auto numeric filenames (e.g. 2_5323679742270907540.ogg) and falls back to baseTitle + part number.
+ * @param {string} fileName
+ * @param {string} baseTitle
+ * @param {number} index
+ * @param {number} totalCount
+ * @returns {string}
+ */
+export function deriveLectureTitleFromFile(fileName, baseTitle, index = 0, totalCount = 1) {
+  const trimmedBase = String(baseTitle || "").trim();
+  const rawName = String(fileName || "").trim();
+  const withoutExt = rawName.replace(/\.[^/.]+$/, "");
+  const readableName = withoutExt.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+
+  const isAutoNumericName =
+    !readableName ||
+    /^[\d\s()]+$/.test(readableName) ||
+    /^(?:audio|voice|ptt|rec|recording|aud|wa|telegram|clip)[\s\d()]*$/i.test(readableName);
+
+  if (totalCount <= 1) {
+    return trimmedBase || (!isAutoNumericName ? readableName : "محاضرة صوتية");
+  }
+
+  if (!isAutoNumericName) {
+    return trimmedBase ? `${trimmedBase} - ${readableName}` : readableName;
+  }
+
+  const prefix = trimmedBase || "محاضرة صوتية";
+  return `${prefix} - الجزء ${index + 1}`;
+}
+
+/**
  * Validate a lecture upload file ("audio" or "pdf") against size and type rules.
+ * Accepts valid audio extensions even when OS/browser reports uncommon audio MIME types.
  * @param {{ name?: string, size: number, type?: string } | null | undefined} file
  * @param {"audio" | "pdf"} kind
- * @returns {{ valid: boolean, error?: string, sizeLabel?: string, mb?: string }}
+ * @returns {{ valid: boolean, error?: string, sizeLabel?: string, mb?: string, resolvedMime?: string }}
  */
 export function validateLectureFile(file, kind) {
   if (!file) return { valid: false, error: "لم يتم اختيار ملف." };
@@ -94,21 +205,92 @@ export function validateLectureFile(file, kind) {
     if (!isPdf) {
       return { valid: false, error: "❌ يرجى اختيار ملف بصيغة PDF صالحة.", mb, sizeLabel };
     }
-  } else if (kind === "audio") {
-    const isValidAudio = hasExplicitMime
-      ? ALLOWED_AUDIO_MIME_TYPES.has(baseMime)
-      : ALLOWED_AUDIO_EXTENSIONS.has(ext);
+    return { valid: true, mb, sizeLabel, resolvedMime: "application/pdf" };
+  }
+
+  if (kind === "audio") {
+    const isExplicitlyNonAudio =
+      hasExplicitMime &&
+      ((baseMime.startsWith("video/") && baseMime !== "video/webm") ||
+        baseMime.startsWith("image/") ||
+        baseMime.startsWith("text/") ||
+        baseMime === "application/pdf" ||
+        baseMime.startsWith("application/vnd."));
+
+    const isValidAudio =
+      !isExplicitlyNonAudio &&
+      (ALLOWED_AUDIO_MIME_TYPES.has(baseMime) ||
+        ((!hasExplicitMime || baseMime.startsWith("audio/") || baseMime === "application/ogg") &&
+          ALLOWED_AUDIO_EXTENSIONS.has(ext)));
+
     if (!isValidAudio) {
       return {
         valid: false,
-        error: "❌ صيغة الملف الصوتي غير مدعومة (المسموح: WebM, Opus, OGG, MP3, M4A, AAC, WAV).",
+        error: "❌ صيغة الملف الصوتي غير مدعومة (المسموح: MP3, OGG, Opus, M4A, WebM, AAC, WAV, AMR, FLAC).",
         mb,
         sizeLabel,
       };
     }
+
+    return { valid: true, mb, sizeLabel, resolvedMime: resolveAudioUploadMime(file) };
   }
 
   return { valid: true, mb, sizeLabel };
+}
+
+/**
+ * Compute a safe seek target in seconds for skip (-15s/+15s) or scrubbing,
+ * gracefully handling NaN / Infinity durations on OGG & WebM streams.
+ * @param {number} currentTime
+ * @param {number} duration
+ * @param {number} deltaSeconds
+ * @param {number} [fallbackDuration=0]
+ * @returns {number}
+ */
+export function computeSeekTarget(currentTime, duration, deltaSeconds, fallbackDuration = 0) {
+  const cur = Number.isFinite(currentTime) && currentTime > 0 ? currentTime : 0;
+  const finiteDur =
+    Number.isFinite(duration) && duration > 0
+      ? duration
+      : Number.isFinite(fallbackDuration) && fallbackDuration > 0
+        ? fallbackDuration
+        : 0;
+  const raw = cur + (Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+  if (raw <= 0) return 0;
+  if (finiteDur > 0) return Math.min(finiteDur, raw);
+  return raw;
+}
+
+/**
+ * Group an array of lectures into separate subject folders with metadata.
+ * @param {Array<{ subject?: string, audio_path?: string, pdf_path?: string, created_at?: string }>} lectures
+ * @returns {Array<{ subject: string, count: number, audioCount: number, pdfCount: number, latestAt: string | null, lectures: Array }>}
+ */
+export function groupLecturesBySubject(lectures) {
+  if (!Array.isArray(lectures) || lectures.length === 0) return [];
+  const map = new Map();
+  for (const lec of lectures) {
+    const subj = String(lec?.subject || "").trim() || "مواد عامة";
+    if (!map.has(subj)) {
+      map.set(subj, {
+        subject: subj,
+        count: 0,
+        audioCount: 0,
+        pdfCount: 0,
+        latestAt: null,
+        lectures: [],
+      });
+    }
+    const group = map.get(subj);
+    group.lectures.push(lec);
+    group.count += 1;
+    if (lec?.audio_path) group.audioCount += 1;
+    if (lec?.pdf_path) group.pdfCount += 1;
+    if (lec?.created_at && (!group.latestAt || lec.created_at > group.latestAt)) {
+      group.latestAt = lec.created_at;
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.count - a.count || a.subject.localeCompare(b.subject, "ar"));
 }
 
 /**

@@ -33,19 +33,26 @@ CREATE TABLE IF NOT EXISTS public.class_lectures (
 -- فهارس للسرعة
 CREATE INDEX IF NOT EXISTS idx_class_lectures_stage ON public.class_lectures(stage);
 CREATE INDEX IF NOT EXISTS idx_class_lectures_created_at ON public.class_lectures(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_class_lectures_stage_created_at ON public.class_lectures(stage, created_at DESC);
+
+-- صلاحيات الجدول للمشرفين المسجلين فقط
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.class_lectures TO authenticated;
+GRANT ALL ON TABLE public.class_lectures TO service_role;
 
 -- تفعيل أمان الصفوف (RLS)
 ALTER TABLE public.class_lectures ENABLE ROW LEVEL SECURITY;
 
 -- حذف السياسات القديمة إن وجدت لتجنب التكرار
 DROP POLICY IF EXISTS "lectures_admin_all" ON public.class_lectures;
+DROP POLICY IF EXISTS "class_lectures_admin_all" ON public.class_lectures;
 DROP POLICY IF EXISTS "lectures_student_select" ON public.class_lectures;
 
--- سياسة المشرفين: صلاحية كاملة (إضافة، تعديل، حذف، قراءة)
+-- سياسة المشرفين: صلاحية كاملة (إضافة، تعديل، حذف، قراءة) مع تحسين الأداء عبر InitPlan
 CREATE POLICY "lectures_admin_all" ON public.class_lectures
     FOR ALL TO authenticated
-    USING (public.is_admin())
-    WITH CHECK (public.is_admin());
+    USING ((SELECT public.is_admin()))
+    WITH CHECK ((SELECT public.is_admin()));
 
 -- 2. دالة أمنية لاسترجاع المحاضرات الخاصة بمرحلة الطالبة حصراً (Strict Stage Isolation)
 -- الطالبة تمرر رقمها الحوزوي واسمها، وتقوم الدالة بالتحقق من تطابق الاسم والرقم معاً قبل إرجاع دروس مرحلتها فقط
@@ -172,8 +179,13 @@ VALUES
         false, -- حاوية خاصة لمنع المشاركة المباشرة (Signed URLs only)
         52428800, -- حد أقصى 50 ميغابايت لكل ملف (يدعم التسجيلات الطويلة +30 دقيقة وملفات PDF الأكبر)
         ARRAY[
-            'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/x-m4a',
-            'audio/aac', 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav',
+            'audio/mpeg', 'audio/mp3', 'audio/x-mpeg', 'audio/mpeg3', 'audio/x-mpeg-3',
+            'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/mp4a-latm',
+            'audio/ogg', 'audio/x-ogg', 'audio/opus',
+            'audio/webm', 'video/webm',
+            'audio/wav', 'audio/x-wav',
+            'audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts',
+            'audio/amr', 'audio/3gpp', 'audio/3gpp2', 'audio/flac',
             'application/pdf'
         ]
     ),

@@ -5,9 +5,15 @@ import {
   MAX_LECTURE_FILE_BYTES,
   MAX_LECTURE_FILE_MB,
   LECTURE_SIGNED_URL_TTL,
+  AUDIO_SKIP_SECONDS,
   formatLectureSize,
   formatLectureDuration,
   validateLectureFile,
+  resolveAudioUploadMime,
+  buildSafeStoragePath,
+  deriveLectureTitleFromFile,
+  computeSeekTarget,
+  groupLecturesBySubject,
   getSupportedRecorderMimeType,
 } from "./lectureMedia.js";
 
@@ -5762,7 +5768,7 @@ class AppViewManager {
   }
 
   // ====================================================================
-  // ADMIN LECTURE STUDIO (OPUS @ 24KBPS & 30+ MIN / 50MB OPTIMIZATION)
+  // ADMIN LECTURE STUDIO (OPUS @ 24KBPS, MULTI-AUDIO BATCH UPLOAD & SUBJECT TABS)
   // ====================================================================
   initAdminLectures() {
     let mediaRecorder = null;
@@ -5773,7 +5779,8 @@ class AppViewManager {
     let recordStartTime = 0;
     let recordSeconds = 0;
     let wakeLockSentinel = null;
-    let uploadedAudioDuration = 0;
+    let audioQueue = [];
+    let appendAudioOnNextPick = false;
 
     const btnRecord = document.getElementById("btn-record-voice-action");
     const timerDisplay = document.getElementById("record-timer-display");
@@ -5785,8 +5792,15 @@ class AppViewManager {
     const recordBtnText = document.getElementById("record-btn-text");
     const uploadAudioInput = document.getElementById("lecture-audio-upload-file");
     const audioFeedback = document.getElementById("lecture-audio-file-feedback");
+    const audioQueueContainer = document.getElementById("lecture-audio-queue-container");
+    const btnAddMoreAudio = document.getElementById("btn-add-more-audio");
+    const btnClearAudioQueue = document.getElementById("btn-clear-audio-queue");
     const pdfInput = document.getElementById("lecture-pdf-upload-file");
     const pdfFeedback = document.getElementById("lecture-pdf-file-feedback");
+    const titleInput = document.getElementById("lecture-title");
+    const titleRequiredMark = document.getElementById("lecture-title-required-mark");
+    const uploadStatusBox = document.getElementById("lecture-upload-status");
+    const submitBtn = document.getElementById("btn-submit-lecture");
 
     const requestWakeLock = async () => {
       try {
@@ -5852,6 +5866,119 @@ class AppViewManager {
       if (voicePreview) voicePreview.src = "";
     };
 
+    const syncAutoQueueTitles = () => {
+      const baseTitle = titleInput?.value?.trim() || "";
+      const total = audioQueue.length;
+      audioQueue.forEach((item, idx) => {
+        if (!item.customTitle) {
+          item.title = deriveLectureTitleFromFile(item.file.name, baseTitle, idx, total);
+        }
+      });
+    };
+
+    const updateSubmitLabel = () => {
+      if (!submitBtn || submitBtn.disabled) return;
+      if (audioQueue.length > 1) {
+        submitBtn.textContent = `🚀 نشر ${audioQueue.length} محاضرات صوتية الآن`;
+      } else {
+        submitBtn.textContent = "🚀 نشر المحاضرة والدرس الآن";
+      }
+      if (titleRequiredMark) {
+        titleRequiredMark.style.display = audioQueue.length > 1 ? "none" : "inline";
+      }
+    };
+
+    const renderAudioQueue = () => {
+      syncAutoQueueTitles();
+      updateSubmitLabel();
+
+      if (btnAddMoreAudio) btnAddMoreAudio.style.display = audioQueue.length > 0 ? "inline-flex" : "none";
+      if (btnClearAudioQueue) btnClearAudioQueue.style.display = audioQueue.length > 0 ? "inline-flex" : "none";
+
+      if (!audioQueueContainer) return;
+      if (audioQueue.length === 0) {
+        audioQueueContainer.style.display = "none";
+        audioQueueContainer.innerHTML = "";
+        return;
+      }
+
+      const totalBytes = audioQueue.reduce((acc, it) => acc + (it.file?.size || 0), 0);
+      audioQueueContainer.style.display = "flex";
+      audioQueueContainer.innerHTML = `
+        <div class="lecture-queue-summary">
+          <span>🎵 تم تحديد <strong>${audioQueue.length}</strong> ${audioQueue.length === 1 ? "ملف صوتي" : "ملفات صوتية"}</span>
+          <span>الحجم الإجمالي: <strong>${formatLectureSize(totalBytes)}</strong></span>
+        </div>
+        ${audioQueue.map((item, idx) => `
+          <div class="lecture-queue-item" data-queue-id="${item.id}">
+            <div class="lecture-queue-item-top">
+              <span class="lecture-queue-index">${idx + 1}</span>
+              <span class="lecture-queue-filename" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</span>
+              <span class="lecture-queue-size">${escapeHtml(item.sizeLabel)}</span>
+              <button type="button" class="lecture-queue-remove-btn" data-remove-id="${item.id}" title="حذف من القائمة">✕</button>
+            </div>
+            ${audioQueue.length > 1 ? `
+              <input type="text" class="text-input lecture-queue-title-input" data-title-id="${item.id}" value="${escapeHtml(item.title)}" placeholder="عنوان المحاضرة ${idx + 1}...">
+            ` : ""}
+          </div>
+        `).join("")}
+      `;
+
+      audioQueueContainer.querySelectorAll(".lecture-queue-remove-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          const id = e.currentTarget.dataset.removeId;
+          audioQueue = audioQueue.filter((it) => it.id !== id);
+          if (audioQueue.length === 0 && audioFeedback) audioFeedback.textContent = "";
+          renderAudioQueue();
+        });
+      });
+
+      audioQueueContainer.querySelectorAll(".lecture-queue-title-input").forEach((inp) => {
+        inp.addEventListener("input", (e) => {
+          const id = e.currentTarget.dataset.titleId;
+          const target = audioQueue.find((it) => it.id === id);
+          if (target) {
+            target.title = e.currentTarget.value;
+            target.customTitle = e.currentTarget.value.trim().length > 0;
+          }
+        });
+      });
+    };
+
+    const clearAudioQueue = () => {
+      audioQueue = [];
+      if (uploadAudioInput) uploadAudioInput.value = "";
+      if (audioFeedback) audioFeedback.textContent = "";
+      renderAudioQueue();
+    };
+
+    if (btnAddMoreAudio && uploadAudioInput) {
+      btnAddMoreAudio.addEventListener("click", () => {
+        appendAudioOnNextPick = true;
+        uploadAudioInput.click();
+      });
+    }
+
+    if (btnClearAudioQueue) {
+      btnClearAudioQueue.addEventListener("click", () => {
+        clearAudioQueue();
+      });
+    }
+
+    if (titleInput) {
+      titleInput.addEventListener("input", () => {
+        if (audioQueue.length > 1) {
+          syncAutoQueueTitles();
+          audioQueue.forEach((item) => {
+            if (!item.customTitle && audioQueueContainer) {
+              const inp = audioQueueContainer.querySelector(`.lecture-queue-title-input[data-title-id="${item.id}"]`);
+              if (inp) inp.value = item.title;
+            }
+          });
+        }
+      });
+    }
+
     if (btnDiscard) {
       btnDiscard.addEventListener("click", () => {
         resetRecorder();
@@ -5861,7 +5988,6 @@ class AppViewManager {
 
     if (btnRecord) {
       btnRecord.addEventListener("click", async () => {
-        // If already recording -> STOP
         if (mediaRecorder && mediaRecorder.state === "recording") {
           updateTimerText();
           mediaRecorder.stop();
@@ -5873,14 +5999,10 @@ class AppViewManager {
           return;
         }
 
-        // Clear any previously selected external audio file to avoid ambiguity
-        if (uploadAudioInput && uploadAudioInput.value) {
-          uploadAudioInput.value = "";
-          uploadedAudioDuration = 0;
-          if (audioFeedback) audioFeedback.textContent = "";
+        if (audioQueue.length > 0) {
+          clearAudioQueue();
         }
 
-        // Start new recording with Opus codec (24kbps) hardened for 30+ min sessions
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           audioChunks = [];
@@ -5900,7 +6022,6 @@ class AppViewManager {
             if (e.data && e.data.size > 0) audioChunks.push(e.data);
           };
 
-          // Gracefully finalize if OS/phone call interrupts the audio track mid-recording
           stream.getTracks().forEach((track) => {
             track.addEventListener("ended", () => {
               if (mediaRecorder && mediaRecorder.state === "recording") {
@@ -5931,7 +6052,6 @@ class AppViewManager {
             stream.getTracks().forEach((t) => t.stop());
           };
 
-          // 5s timeslice reduces chunk allocations across 30+ minute recordings
           mediaRecorder.start(5000);
           requestWakeLock();
           btnRecord.classList.add("recording-pulsing");
@@ -5961,59 +6081,152 @@ class AppViewManager {
           URL.revokeObjectURL(tempUrl);
           resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0);
         };
-        const timer = setTimeout(() => finish(0), 5000);
+        const timer = setTimeout(() => finish(0), 3500);
         probe.preload = "metadata";
         probe.onloadedmetadata = () => finish(probe.duration);
         probe.onerror = () => finish(0);
         probe.src = tempUrl;
       });
 
-    // Shared file validation for Audio & PDF (up to 50 MB)
-    const bindLectureFileInput = (inputEl, feedbackEl, kind, onValidFile) => {
-      if (!inputEl) return;
-      inputEl.addEventListener("change", async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) {
-          if (feedbackEl) feedbackEl.textContent = "";
-          if (onValidFile) await onValidFile(null);
-          return;
+    const uploadStorageWithRetry = async (supabase, path, blobOrFile, contentType, maxAttempts = 3) => {
+      let lastError = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const { error } = await supabase.storage
+            .from("lectures_media")
+            .upload(path, blobOrFile, { contentType, upsert: true });
+          if (!error) return;
+          lastError = error;
+          const msg = String(error.message || "").toLowerCase();
+          const nonRetryable =
+            msg.includes("mime type") ||
+            msg.includes("exceeded") ||
+            msg.includes("maximum allowed size") ||
+            msg.includes("payload too large") ||
+            msg.includes("permission denied") ||
+            msg.includes("row-level security") ||
+            error.statusCode === "413" ||
+            error.statusCode === "415" ||
+            error.statusCode === "403";
+          if (nonRetryable || attempt === maxAttempts) throw error;
+        } catch (err) {
+          lastError = err;
+          if (attempt === maxAttempts) throw err;
         }
-        const check = validateLectureFile(file, kind);
-        if (!check.valid) {
-          if (feedbackEl) {
-            feedbackEl.style.color = "#dc2626";
-            feedbackEl.textContent = check.error;
-          }
-          inputEl.value = "";
-          if (onValidFile) await onValidFile(null);
-        } else {
-          if (feedbackEl) {
-            feedbackEl.style.color = "#059669";
-            feedbackEl.textContent = `✔️ الملف جاهز: ${file.name} (${check.sizeLabel})`;
-          }
-          if (onValidFile) await onValidFile(file);
-        }
-      });
+        await new Promise((r) => setTimeout(r, attempt * 1400));
+      }
+      throw lastError;
     };
 
-    bindLectureFileInput(uploadAudioInput, audioFeedback, "audio", async (file) => {
-      uploadedAudioDuration = 0;
-      if (file) {
-        if (recordedBlob) resetRecorder();
-        uploadedAudioDuration = await extractAudioDuration(file);
+    const setUploadProgress = (visible, text = "", pct = 0, isError = false) => {
+      if (!uploadStatusBox) return;
+      if (!visible) {
+        uploadStatusBox.style.display = "none";
+        uploadStatusBox.innerHTML = "";
+        return;
       }
-    });
+      uploadStatusBox.style.display = "block";
+      uploadStatusBox.style.background = isError ? "rgba(220, 38, 38, 0.09)" : "rgba(37, 99, 235, 0.08)";
+      uploadStatusBox.style.border = `1px solid ${isError ? "rgba(220, 38, 38, 0.35)" : "rgba(37, 99, 235, 0.3)"}`;
+      uploadStatusBox.style.color = isError ? "#b91c1c" : "var(--primary-color)";
+      uploadStatusBox.innerHTML = `
+        <div style="margin-bottom: ${pct > 0 ? "0.45rem" : "0"};">${escapeHtml(text)}</div>
+        ${pct > 0 ? `
+          <div class="lecture-upload-progress-track">
+            <div class="lecture-upload-progress-fill" style="width: ${Math.min(100, Math.max(0, pct))}%;"></div>
+          </div>
+        ` : ""}
+      `;
+    };
 
-    bindLectureFileInput(pdfInput, pdfFeedback, "pdf");
+    // Multi-file Audio selector (supports selecting 1 or many files + appending)
+    if (uploadAudioInput) {
+      uploadAudioInput.addEventListener("change", (e) => {
+        const picked = Array.from(e.target.files || []);
+        const shouldAppend = appendAudioOnNextPick;
+        appendAudioOnNextPick = false;
 
-    // Submit Lecture
-    const submitBtn = document.getElementById("btn-submit-lecture");
+        if (picked.length === 0) return;
+        if (recordedBlob) resetRecorder();
+
+        const nextQueue = shouldAppend ? [...audioQueue] : [];
+        const rejected = [];
+
+        for (const file of picked) {
+          const check = validateLectureFile(file, "audio");
+          if (!check.valid) {
+            rejected.push(`${file.name}: ${check.error}`);
+            continue;
+          }
+          const alreadyExists = nextQueue.some(
+            (it) => it.file.name === file.name && it.file.size === file.size && it.file.lastModified === file.lastModified
+          );
+          if (alreadyExists) continue;
+
+          nextQueue.push({
+            id: `aq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            file,
+            sizeLabel: check.sizeLabel,
+            resolvedMime: check.resolvedMime || resolveAudioUploadMime(file),
+            title: "",
+            customTitle: false,
+            duration: 0,
+          });
+        }
+
+        audioQueue = nextQueue;
+        uploadAudioInput.value = "";
+        renderAudioQueue();
+
+        if (audioFeedback) {
+          if (rejected.length > 0 && audioQueue.length > 0) {
+            audioFeedback.style.color = "#b45309";
+            audioFeedback.textContent = `⚠️ تم قبول ${audioQueue.length} ملف، ورُفض ${rejected.length}: ${rejected[0]}`;
+          } else if (rejected.length > 0) {
+            audioFeedback.style.color = "#dc2626";
+            audioFeedback.textContent = rejected[0];
+          } else if (audioQueue.length === 1) {
+            audioFeedback.style.color = "#059669";
+            audioFeedback.textContent = `✔️ الملف جاهز: ${audioQueue[0].file.name} (${audioQueue[0].sizeLabel})`;
+          } else if (audioQueue.length > 1) {
+            audioFeedback.style.color = "#059669";
+            audioFeedback.textContent = `✔️ جاهز للنشر دفعة واحدة (${audioQueue.length} ملفات صوتية) — يمكنكِ تعديل عنوان كل درس بالأسفل.`;
+          } else {
+            audioFeedback.textContent = "";
+          }
+        }
+      });
+    }
+
+    // PDF file selector (up to 50 MB)
+    if (pdfInput) {
+      pdfInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) {
+          if (pdfFeedback) pdfFeedback.textContent = "";
+          return;
+        }
+        const check = validateLectureFile(file, "pdf");
+        if (!check.valid) {
+          if (pdfFeedback) {
+            pdfFeedback.style.color = "#dc2626";
+            pdfFeedback.textContent = check.error;
+          }
+          pdfInput.value = "";
+        } else if (pdfFeedback) {
+          pdfFeedback.style.color = "#059669";
+          pdfFeedback.textContent = `✔️ الملف جاهز: ${file.name} (${check.sizeLabel})`;
+        }
+      });
+    }
+
+    // Submit Lecture (Single or Multi-Audio Batch)
     if (submitBtn) {
       submitBtn.addEventListener("click", async () => {
         const stage = document.getElementById("lecture-target-stage")?.value?.trim();
         const section = document.getElementById("lecture-target-section")?.value?.trim() || null;
         const subject = document.getElementById("lecture-subject")?.value?.trim();
-        const title = document.getElementById("lecture-title")?.value?.trim();
+        const baseTitle = titleInput?.value?.trim() || "";
         const desc = document.getElementById("lecture-desc")?.value?.trim() || "";
 
         if (!stage) {
@@ -6024,16 +6237,22 @@ class AppViewManager {
           this.showToast("يرجى إدخال اسم المادة الدراسية", "error");
           return;
         }
-        if (!title) {
+
+        const pdfFile = pdfInput?.files?.[0] || null;
+        const isBatchAudio = audioQueue.length > 0;
+
+        if (!recordedBlob && !isBatchAudio && !pdfFile) {
+          this.showToast("يرجى تسجيل بصمة صوتية أو اختيار ملف/ملفات صوتية أو PDF للدرس", "error");
+          return;
+        }
+
+        if (!isBatchAudio && !baseTitle) {
           this.showToast("يرجى كتابة عنوان الدرس أو المحاضرة", "error");
           return;
         }
 
-        const uploadedAudioFile = uploadAudioInput?.files?.[0];
-        const pdfFile = pdfInput?.files?.[0];
-
-        if (!recordedBlob && !uploadedAudioFile && !pdfFile) {
-          this.showToast("يرجى تسجيل بصمة صوتية أو إرفاق ملف صوتي أو PDF للدرس", "error");
+        if (isBatchAudio && audioQueue.length === 1 && !baseTitle && !audioQueue[0].title?.trim()) {
+          this.showToast("يرجى كتابة عنوان الدرس أو المحاضرة", "error");
           return;
         }
 
@@ -6050,83 +6269,158 @@ class AppViewManager {
 
         this.showLoading();
         submitBtn.disabled = true;
-        submitBtn.textContent = "جاري رفع الملفات ونشر المحاضرة...";
+        submitBtn.textContent = isBatchAudio && audioQueue.length > 1
+          ? `جاري رفع ${audioQueue.length} محاضرات...`
+          : "جاري رفع الملفات ونشر المحاضرة...";
 
         try {
-          let audioPath = null;
-          let audioDuration = 0;
-          let audioSize = 0;
-
-          if (recordedBlob) {
-            const ext = recordedBlob.type.includes("mp4") ? "m4a" : "opus";
-            const filename = `audio/${Date.now()}_voice.${ext}`;
-            const { error: upErr } = await supabase.storage
-              .from("lectures_media")
-              .upload(filename, recordedBlob, { contentType: recordedBlob.type || "audio/webm", upsert: true });
-            if (upErr) throw upErr;
-            audioPath = filename;
-            audioDuration = recordSeconds;
-            audioSize = recordedBlob.size;
-          } else if (uploadedAudioFile) {
-            const cleanName = uploadedAudioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-            const filename = `audio/${Date.now()}_${cleanName}`;
-            const ext = uploadedAudioFile.name.split(".").pop()?.toLowerCase() || "";
-            const fallbackMime = ext === "opus" || ext === "ogg" ? "audio/ogg" : ext === "m4a" ? "audio/mp4" : "audio/mpeg";
-            const { error: upErr } = await supabase.storage
-              .from("lectures_media")
-              .upload(filename, uploadedAudioFile, { contentType: uploadedAudioFile.type || fallbackMime, upsert: true });
-            if (upErr) throw upErr;
-            audioPath = filename;
-            audioDuration = uploadedAudioDuration || (await extractAudioDuration(uploadedAudioFile));
-            audioSize = uploadedAudioFile.size;
-          }
-
+          // Upload optional PDF once (attached to first lecture in batch so deleting others won't remove it)
           let pdfPath = null;
           let pdfName = null;
           let pdfSize = 0;
           if (pdfFile) {
-            const cleanName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-            const filename = `pdf/${Date.now()}_${cleanName}`;
-            const { error: upErr } = await supabase.storage
-              .from("lectures_media")
-              .upload(filename, pdfFile, { contentType: "application/pdf", upsert: true });
-            if (upErr) throw upErr;
+            setUploadProgress(true, `جاري رفع ملف PDF: ${pdfFile.name}...`, 10);
+            const filename = buildSafeStoragePath("pdf", pdfFile.name, "pdf", 0);
+            await uploadStorageWithRetry(supabase, filename, pdfFile, "application/pdf");
             pdfPath = filename;
             pdfName = pdfFile.name;
             pdfSize = pdfFile.size;
           }
 
-          const { error: insErr } = await supabase.from("class_lectures").insert([{
-            stage,
-            section,
-            subject,
-            title,
-            description: desc,
-            audio_path: audioPath,
-            audio_duration: audioDuration,
-            audio_size: audioSize,
-            pdf_path: pdfPath,
-            pdf_name: pdfName,
-            pdf_size: pdfSize,
-            created_by: this.currentUserId || "المشرف"
-          }]);
+          if (isBatchAudio) {
+            const total = audioQueue.length;
+            const failedItems = [];
+            let publishedCount = 0;
 
-          if (insErr) throw insErr;
+            for (let i = 0; i < total; i++) {
+              const item = audioQueue[i];
+              const itemTitle =
+                total === 1
+                  ? (baseTitle || item.title?.trim() || deriveLectureTitleFromFile(item.file.name, "", 0, 1))
+                  : (item.title?.trim() || deriveLectureTitleFromFile(item.file.name, baseTitle, i, total));
 
-          this.showToast(`تم نشر المحاضرة بنجاح لطالبات ${stage}`, "success", 4000);
-          document.getElementById("form-publish-lecture")?.reset();
-          resetRecorder();
-          uploadedAudioDuration = 0;
-          if (audioFeedback) audioFeedback.textContent = "";
-          if (pdfFeedback) pdfFeedback.textContent = "";
-          await this.loadAdminLectures();
+              const progressPct = Math.round(((i + 0.25) / total) * 100);
+              setUploadProgress(
+                true,
+                `جاري رفع ونشر المحاضرة ${i + 1} من ${total}: ${itemTitle} (${item.sizeLabel})...`,
+                progressPct
+              );
+
+              try {
+                const uploadMime = resolveAudioUploadMime(item.file);
+                const storagePath = buildSafeStoragePath("audio", item.file.name, "mp3", i);
+                await uploadStorageWithRetry(supabase, storagePath, item.file, uploadMime);
+                const duration = item.duration || (await extractAudioDuration(item.file));
+
+                const { error: insErr } = await supabase.from("class_lectures").insert([{
+                  stage,
+                  section,
+                  subject,
+                  title: itemTitle,
+                  description: desc,
+                  audio_path: storagePath,
+                  audio_duration: duration,
+                  audio_size: item.file.size,
+                  pdf_path: i === 0 ? pdfPath : null,
+                  pdf_name: i === 0 ? pdfName : null,
+                  pdf_size: i === 0 ? pdfSize : 0,
+                  created_by: this.currentUserId || "المشرف",
+                }]);
+                if (insErr) throw insErr;
+                publishedCount += 1;
+              } catch (itemErr) {
+                console.error(`Failed uploading lecture item #${i + 1}:`, itemErr);
+                failedItems.push({ item, error: itemErr?.message || String(itemErr) });
+              }
+            }
+
+            if (publishedCount > 0) {
+              this._adminSelectedLectureSubject = subject;
+            }
+
+            if (failedItems.length === 0) {
+              setUploadProgress(false);
+              this.showToast(
+                publishedCount === 1
+                  ? `تم نشر المحاضرة بنجاح لطالبات ${stage}`
+                  : `تم نشر ${publishedCount} محاضرات بنجاح في مادة ${subject} (${stage})`,
+                "success",
+                4500
+              );
+              if (titleInput) titleInput.value = "";
+              const descInput = document.getElementById("lecture-desc");
+              if (descInput) descInput.value = "";
+              if (pdfInput) pdfInput.value = "";
+              if (pdfFeedback) pdfFeedback.textContent = "";
+              clearAudioQueue();
+              await this.loadAdminLectures();
+            } else {
+              audioQueue = failedItems.map((f) => f.item);
+              renderAudioQueue();
+              const summaryMsg =
+                publishedCount > 0
+                  ? `تم نشر ${publishedCount} محاضرات بنجاح، وفشل رفع ${failedItems.length} (${failedItems[0].item.file.name}: ${failedItems[0].error}). بقيت الملفات الفاشلة فقط في القائمة لإعادة المحاولة.`
+                  : `تعذر رفع الملف (${failedItems[0].item.file.name}): ${failedItems[0].error}`;
+              setUploadProgress(true, summaryMsg, 0, true);
+              this.showToast(summaryMsg, "error", 6500);
+              if (publishedCount > 0) await this.loadAdminLectures();
+            }
+          } else {
+            // Single recorded voice or PDF-only lecture
+            let audioPath = null;
+            let audioDuration = 0;
+            let audioSize = 0;
+
+            if (recordedBlob) {
+              setUploadProgress(true, "جاري رفع البصمة الصوتية...", 45);
+              const isMp4 = (recordedBlob.type || "").includes("mp4");
+              const ext = isMp4 ? "m4a" : "webm";
+              const filename = buildSafeStoragePath("audio", `voice.${ext}`, ext, 0);
+              const cleanMime = isMp4 ? "audio/mp4" : "audio/webm";
+              await uploadStorageWithRetry(supabase, filename, recordedBlob, cleanMime);
+              audioPath = filename;
+              audioDuration = recordSeconds;
+              audioSize = recordedBlob.size;
+            }
+
+            setUploadProgress(true, "جاري حفظ المحاضرة...", 85);
+            const { error: insErr } = await supabase.from("class_lectures").insert([{
+              stage,
+              section,
+              subject,
+              title: baseTitle,
+              description: desc,
+              audio_path: audioPath,
+              audio_duration: audioDuration,
+              audio_size: audioSize,
+              pdf_path: pdfPath,
+              pdf_name: pdfName,
+              pdf_size: pdfSize,
+              created_by: this.currentUserId || "المشرف",
+            }]);
+
+            if (insErr) throw insErr;
+
+            this._adminSelectedLectureSubject = subject;
+            setUploadProgress(false);
+            this.showToast(`تم نشر المحاضرة بنجاح لطالبات ${stage}`, "success", 4000);
+            if (titleInput) titleInput.value = "";
+            const descInput = document.getElementById("lecture-desc");
+            if (descInput) descInput.value = "";
+            if (pdfInput) pdfInput.value = "";
+            if (pdfFeedback) pdfFeedback.textContent = "";
+            resetRecorder();
+            await this.loadAdminLectures();
+          }
         } catch (e) {
           console.error("Lecture publish error:", e);
-          this.showToast("خطأ أثناء النشر: " + (e.message || e), "error", 5000);
+          const msg = e?.message || String(e);
+          setUploadProgress(true, "خطأ أثناء النشر: " + msg, 0, true);
+          this.showToast("خطأ أثناء النشر: " + msg, "error", 5500);
         } finally {
           this.hideLoading();
           submitBtn.disabled = false;
-          submitBtn.textContent = "🚀 نشر المحاضرة والدرس الآن";
+          updateSubmitLabel();
         }
       });
     }
@@ -6134,6 +6428,19 @@ class AppViewManager {
     document.getElementById("btn-refresh-admin-lectures")?.addEventListener("click", () => this.loadAdminLectures());
     document.getElementById("admin-lectures-filter-stage")?.addEventListener("change", () => this.filterAdminLectures());
     document.getElementById("admin-lectures-search-input")?.addEventListener("input", () => this.filterAdminLectures());
+  }
+
+  _getLectureSubjectIcon(subject) {
+    const s = String(subject || "");
+    if (s.includes("فقه")) return "📖";
+    if (s.includes("عقائد") || s.includes("عقيدة")) return "🕌";
+    if (s.includes("منطق")) return "🧠";
+    if (s.includes("أخلاق") || s.includes("اخلاق")) return "🌿";
+    if (s.includes("نحو") || s.includes("بلاغة")) return "✍️";
+    if (s.includes("قرآن") || s.includes("قران") || s.includes("تلاوة") || s.includes("تفسير") || s.includes("تفسر")) return "📿";
+    if (s.includes("سيرة")) return "📜";
+    if (s.includes("خطابة")) return "🎙️";
+    return "📚";
   }
 
   async loadAdminLectures() {
@@ -6161,16 +6468,64 @@ class AppViewManager {
 
   filterAdminLectures() {
     const container = document.getElementById("admin-lectures-list-container");
+    const tabsContainer = document.getElementById("admin-lectures-subject-tabs");
     if (!container || !this._adminLecturesCache) return;
 
     const stageFilter = document.getElementById("admin-lectures-filter-stage")?.value || "";
     const query = document.getElementById("admin-lectures-search-input")?.value?.trim()?.toLowerCase() || "";
 
-    const filtered = this._adminLecturesCache.filter((l) => {
+    const stageFiltered = this._adminLecturesCache.filter((l) => {
       if (stageFilter && l.stage !== stageFilter) return false;
+      return true;
+    });
+
+    const groups = groupLecturesBySubject(stageFiltered);
+    const availableSubjects = groups.map((g) => g.subject);
+
+    // Default to first subject folder so subjects stay cleanly separated (unless user explicitly picks "all" or searches)
+    if (
+      this._adminSelectedLectureSubject !== "all" &&
+      (!this._adminSelectedLectureSubject || !availableSubjects.includes(this._adminSelectedLectureSubject))
+    ) {
+      this._adminSelectedLectureSubject = availableSubjects[0] || "all";
+    }
+
+    const activeSubject = query ? "all" : this._adminSelectedLectureSubject;
+
+    if (tabsContainer) {
+      if (groups.length === 0) {
+        tabsContainer.innerHTML = "";
+      } else {
+        tabsContainer.innerHTML = `
+          ${groups.map((g) => `
+            <button type="button" class="lecture-subject-pill ${activeSubject === g.subject ? "active" : ""}" data-admin-subject="${escapeHtml(g.subject)}">
+              ${this._getLectureSubjectIcon(g.subject)} ${escapeHtml(g.subject)} <span class="lecture-pill-count">${g.count}</span>
+            </button>
+          `).join("")}
+          <button type="button" class="lecture-subject-pill ${activeSubject === "all" ? "active" : ""}" data-admin-subject="all">
+            📚 جميع المواد <span class="lecture-pill-count">${stageFiltered.length}</span>
+          </button>
+        `;
+
+        tabsContainer.querySelectorAll("[data-admin-subject]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            this._adminSelectedLectureSubject = e.currentTarget.dataset.adminSubject;
+            const searchEl = document.getElementById("admin-lectures-search-input");
+            if (searchEl && searchEl.value) searchEl.value = "";
+            this.filterAdminLectures();
+          });
+        });
+      }
+    }
+
+    this._pauseAllLectureAudios();
+
+    const filtered = stageFiltered.filter((l) => {
+      const subj = String(l.subject || "").trim() || "مواد عامة";
+      if (activeSubject !== "all" && subj !== activeSubject) return false;
       if (query) {
         const t = (l.title || "").toLowerCase();
-        const s = (l.subject || "").toLowerCase();
+        const s = subj.toLowerCase();
         const d = (l.description || "").toLowerCase();
         if (!t.includes(query) && !s.includes(query) && !d.includes(query)) return false;
       }
@@ -6193,7 +6548,7 @@ class AppViewManager {
         <div class="lecture-card" data-lecture-id="${l.id}">
           <div class="lecture-card-header">
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <span class="lecture-subject-tag">${escapeHtml(l.subject)}</span>
+              <span class="lecture-subject-tag">${this._getLectureSubjectIcon(l.subject)} ${escapeHtml(l.subject)}</span>
               <span style="font-weight: 800; font-size: 0.95rem; color: var(--text-main);">${escapeHtml(l.title)}</span>
               <span style="font-size: 0.8rem; color: var(--text-muted); background: var(--bg-hover); padding: 2px 8px; border-radius: 10px;">${escapeHtml(l.stage)}${l.section ? ` / شعبة ${escapeHtml(l.section)}` : ""}</span>
             </div>
@@ -6205,13 +6560,56 @@ class AppViewManager {
             ${hasAudio ? `<span>🎙️ بصمة صوتية (${audioLabel})</span>` : ""}
             ${hasPdf ? `<span>📄 ملخص PDF (${pdfLabel})</span>` : ""}
           </div>
+          <div class="admin-lecture-preview-bar">
+            <button type="button" class="btn-preview-admin-lecture" data-preview-id="${l.id}">
+              👁️ معاينة وسماع المحاضرة كما تظهر للطالبات
+            </button>
+          </div>
+          <div class="admin-lecture-preview-slot" data-preview-slot="${l.id}" style="display: none;"></div>
         </div>
       `;
     }).join("");
 
+    container.querySelectorAll(".btn-preview-admin-lecture").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const button = e.currentTarget;
+        const id = button.dataset.previewId;
+        const slot = container.querySelector(`.admin-lecture-preview-slot[data-preview-slot="${id}"]`);
+        if (!slot) return;
+
+        const isOpen = slot.style.display === "block";
+        if (isOpen) {
+          slot.querySelectorAll(".voice-hidden-audio").forEach((a) => {
+            if (!a.paused) {
+              try { a.pause(); } catch (_) {}
+            }
+          });
+          slot.style.display = "none";
+          slot.innerHTML = "";
+          button.classList.remove("active");
+          button.textContent = "👁️ معاينة وسماع المحاضرة كما تظهر للطالبات";
+          return;
+        }
+
+        const lecture = this._adminLecturesCache?.find((item) => item.id === id);
+        if (!lecture) return;
+
+        slot.innerHTML = `
+          <div class="admin-student-preview-frame">
+            <div class="admin-student-preview-badge">👩‍🎓 معاينة مباشرة كما تراها وتسمعها الطالبات</div>
+            ${this._buildStudentLectureCardHtml(lecture)}
+          </div>
+        `;
+        slot.style.display = "block";
+        button.classList.add("active");
+        button.textContent = "✕ إغلاق المعاينة";
+        this._bindLectureMediaControls(slot);
+      });
+    });
+
     container.querySelectorAll(".btn-delete-lecture").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
-        const id = e.target.dataset.id;
+        const id = e.currentTarget.dataset.id;
         if (!confirm("هل أنت متأكد من رغبتك بحذف هذه المحاضرة؟")) return;
         await this.deleteLecture(id);
       });
@@ -6240,8 +6638,16 @@ class AppViewManager {
   }
 
   // ====================================================================
-  // STUDENT LECTURE HUB & ANTI-SHARING AUDIO PLAYER (STRICT STAGE ISOLATION)
+  // STUDENT LECTURE HUB (SEPARATE SUBJECT FOLDERS & FULL AUDIO CONTROLS)
   // ====================================================================
+  _pauseAllLectureAudios() {
+    document.querySelectorAll(".voice-hidden-audio").forEach((audioEl) => {
+      if (!audioEl.paused) {
+        try { audioEl.pause(); } catch (_) {}
+      }
+    });
+  }
+
   initStudentLectures() {
     const btnExams = document.getElementById("btn-subtab-exams");
     const btnLectures = document.getElementById("btn-subtab-lectures");
@@ -6250,6 +6656,7 @@ class AppViewManager {
 
     if (btnExams && btnLectures) {
       btnExams.addEventListener("click", () => {
+        this._pauseAllLectureAudios();
         btnExams.classList.add("active");
         btnExams.style.background = "var(--primary-color)";
         btnExams.style.color = "white";
@@ -6297,7 +6704,7 @@ class AppViewManager {
       let lectures = [];
       const { data: rpcData, error: rpcErr } = await supabase.rpc("rpc_get_student_lectures", {
         p_member_number: this.currentStudent.memberNumber,
-        p_student_name: this.currentStudent.studentName
+        p_student_name: this.currentStudent.studentName,
       });
 
       if (!rpcErr && Array.isArray(rpcData)) {
@@ -6313,6 +6720,7 @@ class AppViewManager {
       }
 
       this._studentLecturesCache = lectures;
+      this._studentSelectedSubject = null; // Always start on separate subject folders
       this.renderStudentLectures(lectures);
     } catch (e) {
       console.error("Student lectures fetch failed:", e);
@@ -6325,91 +6733,230 @@ class AppViewManager {
     const filtersContainer = document.getElementById("student-lecture-subject-filters");
     if (!container) return;
 
+    this._pauseAllLectureAudios();
+
     if (!lectures || lectures.length === 0) {
+      if (filtersContainer) {
+        filtersContainer.style.display = "none";
+        filtersContainer.innerHTML = "";
+      }
       container.innerHTML = `<p class="text-muted text-center" style="padding: 2rem 0;">لا توجد محاضرات منشورة لمرحلتكِ حالياً.</p>`;
       return;
     }
 
+    const groups = groupLecturesBySubject(lectures);
+    const selectedSubject = this._studentSelectedSubject;
+
+    // View 1: Dedicated Subject Folders (Fiqh alone, Aqa'id alone, Mantiq alone...)
+    if (!selectedSubject || !groups.some((g) => g.subject === selectedSubject)) {
+      this._studentSelectedSubject = null;
+      if (filtersContainer) {
+        filtersContainer.style.display = "none";
+        filtersContainer.innerHTML = "";
+      }
+
+      container.innerHTML = `
+        <div class="lecture-folders-intro">
+          <span>📂 اختاري المادة الدراسية لتصفّح دروسها بشكل مستقل:</span>
+          <input type="text" id="student-lectures-global-search" class="form-control lecture-inline-search" placeholder="🔍 أو ابحثي سريعاً باسم الدرس في كل المواد...">
+        </div>
+        <div id="student-subject-folders-grid" class="lecture-folders-grid">
+          ${groups.map((g) => {
+            const latestDate = g.latestAt ? new Date(g.latestAt).toLocaleDateString("ar-EG") : "";
+            return `
+              <button type="button" class="lecture-folder-card" data-open-subject="${escapeHtml(g.subject)}">
+                <div class="lecture-folder-top">
+                  <span class="lecture-folder-icon">${this._getLectureSubjectIcon(g.subject)}</span>
+                  <span class="lecture-folder-count">${g.count} ${g.count === 1 ? "درس" : g.count === 2 ? "درسان" : g.count <= 10 ? "دروس" : "درساً"}</span>
+                </div>
+                <div class="lecture-folder-title">${escapeHtml(g.subject)}</div>
+                <div class="lecture-folder-meta">
+                  ${g.audioCount > 0 ? `<span>🎙️ ${g.audioCount} صوتية</span>` : ""}
+                  ${g.pdfCount > 0 ? `<span>📄 ${g.pdfCount} PDF</span>` : ""}
+                  ${latestDate ? `<span>📅 ${latestDate}</span>` : ""}
+                </div>
+                <div class="lecture-folder-cta">فتح دروس المادة ←</div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+        <div id="student-global-search-results" style="display: none; flex-direction: column; gap: 1rem;"></div>
+      `;
+
+      container.querySelectorAll("[data-open-subject]").forEach((card) => {
+        card.addEventListener("click", (e) => {
+          this._studentSelectedSubject = e.currentTarget.dataset.openSubject;
+          this.renderStudentLectures(lectures);
+        });
+      });
+
+      const globalSearch = document.getElementById("student-lectures-global-search");
+      const foldersGrid = document.getElementById("student-subject-folders-grid");
+      const searchResults = document.getElementById("student-global-search-results");
+      if (globalSearch && foldersGrid && searchResults) {
+        globalSearch.addEventListener("input", () => {
+          const q = globalSearch.value.trim().toLowerCase();
+          if (!q) {
+            this._pauseAllLectureAudios();
+            foldersGrid.style.display = "grid";
+            searchResults.style.display = "none";
+            searchResults.innerHTML = "";
+            return;
+          }
+          const matches = lectures.filter((l) => {
+            const t = (l.title || "").toLowerCase();
+            const s = (l.subject || "").toLowerCase();
+            const d = (l.description || "").toLowerCase();
+            return t.includes(q) || s.includes(q) || d.includes(q);
+          });
+          foldersGrid.style.display = "none";
+          searchResults.style.display = "flex";
+          if (matches.length === 0) {
+            searchResults.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا توجد دروس تطابق البحث «${escapeHtml(q)}».</p>`;
+          } else {
+            this.renderStudentLecturesList(matches, searchResults);
+          }
+        });
+      }
+      return;
+    }
+
+    // View 2: Inside a specific subject folder
+    const currentGroup = groups.find((g) => g.subject === selectedSubject);
     if (filtersContainer) {
-      const subjects = ["all", ...new Set(lectures.map((l) => l.subject).filter(Boolean))];
-      filtersContainer.innerHTML = subjects.map((s) => `
-        <button type="button" class="lecture-subject-pill ${s === "all" ? "active" : ""}" data-subject="${escapeHtml(s)}">
-          ${s === "all" ? "جميع المواد" : escapeHtml(s)}
-        </button>
-      `).join("");
+      filtersContainer.style.display = "flex";
+      filtersContainer.innerHTML = `
+        <button type="button" class="lecture-back-btn" id="btn-student-lectures-back">→ العودة للمواد</button>
+        ${groups.map((g) => `
+          <button type="button" class="lecture-subject-pill ${g.subject === selectedSubject ? "active" : ""}" data-subject="${escapeHtml(g.subject)}">
+            ${this._getLectureSubjectIcon(g.subject)} ${escapeHtml(g.subject)} <span class="lecture-pill-count">${g.count}</span>
+          </button>
+        `).join("")}
+      `;
+
+      document.getElementById("btn-student-lectures-back")?.addEventListener("click", () => {
+        this._studentSelectedSubject = null;
+        this.renderStudentLectures(lectures);
+      });
 
       filtersContainer.querySelectorAll(".lecture-subject-pill").forEach((pill) => {
         pill.addEventListener("click", (e) => {
-          filtersContainer.querySelectorAll(".lecture-subject-pill").forEach((p) => p.classList.remove("active"));
-          e.target.classList.add("active");
-          const selected = e.target.dataset.subject;
-          const filtered = selected === "all" ? lectures : lectures.filter((l) => l.subject === selected);
-          this.renderStudentLecturesList(filtered);
+          this._studentSelectedSubject = e.currentTarget.dataset.subject;
+          this.renderStudentLectures(lectures);
         });
       });
     }
 
-    this.renderStudentLecturesList(lectures);
+    container.innerHTML = `
+      <div class="lecture-subject-banner">
+        <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+          <span style="font-size: 1.4rem;">${this._getLectureSubjectIcon(currentGroup.subject)}</span>
+          <div>
+            <div style="font-weight: 800; font-size: 1.05rem; color: var(--primary-color);">دروس مادة ${escapeHtml(currentGroup.subject)}</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">${currentGroup.count} محاضرة متاحة في هذه المادة</div>
+          </div>
+        </div>
+        <input type="text" id="student-subject-lecture-search" class="form-control lecture-inline-search" placeholder="ابحثي داخل دروس ${escapeHtml(currentGroup.subject)}...">
+      </div>
+      <div id="student-subject-lectures-items" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+    `;
+
+    const itemsEl = document.getElementById("student-subject-lectures-items");
+    this.renderStudentLecturesList(currentGroup.lectures, itemsEl);
+
+    const subjectSearch = document.getElementById("student-subject-lecture-search");
+    if (subjectSearch && itemsEl) {
+      subjectSearch.addEventListener("input", () => {
+        const q = subjectSearch.value.trim().toLowerCase();
+        const filtered = !q
+          ? currentGroup.lectures
+          : currentGroup.lectures.filter((l) => {
+              const t = (l.title || "").toLowerCase();
+              const d = (l.description || "").toLowerCase();
+              return t.includes(q) || d.includes(q);
+            });
+        this._pauseAllLectureAudios();
+        if (filtered.length === 0) {
+          itemsEl.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا توجد دروس تطابق البحث في مادة ${escapeHtml(currentGroup.subject)}.</p>`;
+        } else {
+          this.renderStudentLecturesList(filtered, itemsEl);
+        }
+      });
+    }
   }
 
-  renderStudentLecturesList(lectures) {
-    const container = document.getElementById("student-lectures-container");
+  _buildStudentLectureCardHtml(l) {
+    const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
+    const hasAudio = !!l.audio_path;
+    const hasPdf = !!l.pdf_path;
+    const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
+    const storedDur = Number(l.audio_duration) || 0;
+
+    return `
+      <div class="lecture-card" data-lecture-id="${l.id}">
+        <div class="lecture-card-header">
+          <div>
+            <span class="lecture-subject-tag">${this._getLectureSubjectIcon(l.subject)} ${escapeHtml(l.subject)}</span>
+            <h3 style="margin: 0.4rem 0 0.2rem 0; font-size: 1.05rem; font-weight: 800; color: var(--text-main);">${escapeHtml(l.title)}</h3>
+            <span style="font-size: 0.78rem; color: var(--text-muted);">📅 تاريخ النشر: ${createdDate}</span>
+          </div>
+        </div>
+
+        ${l.description ? `<p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.6; margin: 0.4rem 0 0.8rem 0;">${escapeHtml(l.description)}</p>` : ""}
+
+        ${hasAudio ? `
+          <!-- Protected In-App Audio Player (Pause, Rewind -15s, Forward +15s, Touch Scrubbing, Speed) -->
+          <div class="custom-voice-player" oncontextmenu="return false;" ondragstart="return false;" data-audio-path="${escapeHtml(l.audio_path)}" data-audio-duration="${storedDur}">
+            <div class="voice-controls-row">
+              <button type="button" class="voice-play-btn" aria-label="تشغيل المحاضرة" title="تشغيل / إيقاف مؤقت">
+                <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <svg class="icon-pause" style="display:none;" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                <span class="icon-loading voice-spinner" style="display:none;"></span>
+              </button>
+              <button type="button" class="voice-skip-btn voice-rewind-btn" aria-label="ترجيع 15 ثانية" title="ترجيع ${AUDIO_SKIP_SECONDS} ثانية">
+                <span>↺</span><span dir="ltr">-${AUDIO_SKIP_SECONDS}ث</span>
+              </button>
+              <button type="button" class="voice-skip-btn voice-forward-btn" aria-label="تقديم 15 ثانية" title="تقديم ${AUDIO_SKIP_SECONDS} ثانية">
+                <span dir="ltr">+${AUDIO_SKIP_SECONDS}ث</span><span>↻</span>
+              </button>
+              <div style="flex: 1;"></div>
+              <button type="button" class="voice-speed-pill" title="تغيير سرعة الصوت">1x</button>
+            </div>
+            <div class="voice-progress-box">
+              <input type="range" class="voice-seek-slider" min="0" max="1000" value="0" step="1" dir="rtl" aria-label="شريط تقديم وترجيع الصوت" style="--progress: 0%;">
+              <div class="voice-time-row">
+                <span class="voice-time-current">00:00</span>
+                <span class="voice-time-total">${storedDur > 0 ? formatLectureDuration(storedDur) : "--:--"}</span>
+              </div>
+            </div>
+            <div class="voice-protection-note">
+              🔒 بصمة صوتية تعليمية خاصة بحوزة أم البنين - لا يجوز شرعاً أو نظاماً مشاركتها خارج التطبيق
+            </div>
+            <audio class="voice-hidden-audio" preload="none" playsinline controlsList="nodownload noplaybackrate"></audio>
+          </div>
+        ` : ""}
+
+        ${hasPdf ? `
+          <div style="margin-top: 0.75rem;">
+            <button type="button" class="btn-pdf-attachment" data-pdf-path="${escapeHtml(l.pdf_path)}">
+              📄 فتح ملخص الدرس (PDF) <span style="opacity: 0.75; font-size: 0.75rem;">(${pdfMb} MB)</span>
+            </button>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  renderStudentLecturesList(lectures, targetContainer = null) {
+    const container = targetContainer || document.getElementById("student-lectures-container");
     if (!container) return;
 
-    container.innerHTML = lectures.map((l) => {
-      const createdDate = l.created_at ? new Date(l.created_at).toLocaleDateString("ar-EG") : "";
-      const hasAudio = !!l.audio_path;
-      const hasPdf = !!l.pdf_path;
-      const pdfMb = l.pdf_size ? (l.pdf_size / (1024 * 1024)).toFixed(1) : 0;
+    container.innerHTML = lectures.map((l) => this._buildStudentLectureCardHtml(l)).join("");
+    this._bindLectureMediaControls(container);
+  }
 
-      return `
-        <div class="lecture-card" data-lecture-id="${l.id}">
-          <div class="lecture-card-header">
-            <div>
-              <span class="lecture-subject-tag">${escapeHtml(l.subject)}</span>
-              <h3 style="margin: 0.4rem 0 0.2rem 0; font-size: 1.05rem; font-weight: 800; color: var(--text-main);">${escapeHtml(l.title)}</h3>
-              <span style="font-size: 0.78rem; color: var(--text-muted);">📅 تاريخ النشر: ${createdDate}</span>
-            </div>
-          </div>
-
-          ${l.description ? `<p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.6; margin: 0.4rem 0 0.8rem 0;">${escapeHtml(l.description)}</p>` : ""}
-
-          ${hasAudio ? `
-            <!-- Protected In-App Audio Player (Anti-Sharing) -->
-            <div class="custom-voice-player" oncontextmenu="return false;" ondragstart="return false;" data-audio-path="${escapeHtml(l.audio_path)}">
-              <div class="voice-controls-row">
-                <button type="button" class="voice-play-btn" aria-label="تشغيل المحاضرة">
-                  <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                  <svg class="icon-pause" style="display:none;" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
-                </button>
-                <div class="voice-progress-box">
-                  <div class="voice-progress-track">
-                    <div class="voice-progress-fill"></div>
-                  </div>
-                  <div class="voice-time-row">
-                    <span class="voice-time-current">00:00</span>
-                    <span class="voice-time-total">${l.audio_duration ? formatLectureDuration(l.audio_duration) : "--:--"}</span>
-                  </div>
-                </div>
-                <button type="button" class="voice-speed-pill" title="تغيير سرعة الصوت">1x</button>
-              </div>
-              <div class="voice-protection-note">
-                🔒 بصمة صوتية تعليمية خاصة بحوزة أم البنين - لا يجوز شرعاً أو نظاماً مشاركتها خارج التطبيق
-              </div>
-              <audio class="voice-hidden-audio" preload="none" controlsList="nodownload noplaybackrate"></audio>
-            </div>
-          ` : ""}
-
-          ${hasPdf ? `
-            <div style="margin-top: 0.75rem;">
-              <button type="button" class="btn-pdf-attachment" data-pdf-path="${escapeHtml(l.pdf_path)}">
-                📄 فتح ملخص الدرس (PDF) <span style="opacity: 0.75; font-size: 0.75rem;">(${pdfMb} MB)</span>
-              </button>
-            </div>
-          ` : ""}
-        </div>
-      `;
-    }).join("");
+  _bindLectureMediaControls(container) {
+    if (!container) return;
 
     const resolveLectureMediaUrl = async (path) => {
       const supabase = window.getSupabaseClient();
@@ -6422,23 +6969,113 @@ class AppViewManager {
       return pubData?.publicUrl || "";
     };
 
-    // Bind protected audio players
+    // Bind protected audio players with rock-solid pause/play, -15s/+15s skip, and touch drag scrubbing
     container.querySelectorAll(".custom-voice-player").forEach((playerEl) => {
       const playBtn = playerEl.querySelector(".voice-play-btn");
       const playIcon = playerEl.querySelector(".icon-play");
       const pauseIcon = playerEl.querySelector(".icon-pause");
-      const track = playerEl.querySelector(".voice-progress-track");
-      const fill = playerEl.querySelector(".voice-progress-fill");
+      const loadingIcon = playerEl.querySelector(".icon-loading");
+      const rewindBtn = playerEl.querySelector(".voice-rewind-btn");
+      const forwardBtn = playerEl.querySelector(".voice-forward-btn");
+      const slider = playerEl.querySelector(".voice-seek-slider");
       const currentText = playerEl.querySelector(".voice-time-current");
       const totalText = playerEl.querySelector(".voice-time-total");
       const speedBtn = playerEl.querySelector(".voice-speed-pill");
       const audio = playerEl.querySelector(".voice-hidden-audio");
       const audioPath = playerEl.dataset.audioPath;
+      const storedDuration = Number(playerEl.dataset.audioDuration) || 0;
 
       let isLoaded = false;
+      let isLoadingUrl = false;
+      let loadPromise = null;
+      let wantPlay = false;
+      let isSeeking = false;
       let hasRetriedSignedUrl = false;
       const speeds = [1, 1.25, 1.5, 2];
       let speedIdx = 0;
+
+      const getEffectiveDuration = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+        try {
+          if (audio.seekable && audio.seekable.length > 0) {
+            const end = audio.seekable.end(audio.seekable.length - 1);
+            if (Number.isFinite(end) && end > 0) return Math.max(end, storedDuration);
+          }
+        } catch (_) {}
+        try {
+          if (audio.buffered && audio.buffered.length > 0) {
+            const end = audio.buffered.end(audio.buffered.length - 1);
+            if (Number.isFinite(end) && end > 0) return Math.max(end, storedDuration);
+          }
+        } catch (_) {}
+        return storedDuration;
+      };
+
+      const syncUiState = () => {
+        if (!playBtn) return;
+        const showLoading = isLoadingUrl && wantPlay;
+        const isPlayingNow = !audio.paused && !audio.ended;
+        if (loadingIcon) loadingIcon.style.display = showLoading ? "inline-block" : "none";
+        if (playIcon) playIcon.style.display = !showLoading && !isPlayingNow ? "block" : "none";
+        if (pauseIcon) pauseIcon.style.display = !showLoading && isPlayingNow ? "block" : "none";
+        playBtn.setAttribute("aria-label", isPlayingNow ? "إيقاف مؤقت" : "تشغيل المحاضرة");
+      };
+
+      const updateProgressDisplay = (overrideCurrent = null) => {
+        const dur = getEffectiveDuration();
+        const cur = overrideCurrent !== null ? overrideCurrent : (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+        if (currentText) currentText.textContent = formatLectureDuration(cur);
+        if (totalText && dur > 0) totalText.textContent = formatLectureDuration(dur);
+        if (slider && dur > 0) {
+          const pct = Math.max(0, Math.min(100, (cur / dur) * 100));
+          if (overrideCurrent === null) {
+            slider.value = String(Math.round(pct * 10));
+          }
+          slider.style.setProperty("--progress", `${pct}%`);
+        }
+      };
+
+      const ensureLoaded = async () => {
+        if (isLoaded && audio.src) return true;
+        if (loadPromise) return loadPromise;
+        isLoadingUrl = true;
+        syncUiState();
+        loadPromise = (async () => {
+          try {
+            const url = await resolveLectureMediaUrl(audioPath);
+            if (!url) return false;
+            audio.src = url;
+            audio.load();
+            isLoaded = true;
+            return true;
+          } finally {
+            isLoadingUrl = false;
+            loadPromise = null;
+            syncUiState();
+          }
+        })();
+        return loadPromise;
+      };
+
+      const seekToSeconds = async (targetSec) => {
+        if (!isLoaded) {
+          const ok = await ensureLoaded();
+          if (!ok) return;
+        }
+        const applySeek = () => {
+          const dur = getEffectiveDuration();
+          const clamped = dur > 0 ? Math.max(0, Math.min(dur, targetSec)) : Math.max(0, targetSec);
+          try {
+            audio.currentTime = clamped;
+          } catch (_) {}
+          updateProgressDisplay(clamped);
+        };
+        if (audio.readyState >= 1) {
+          applySeek();
+        } else {
+          audio.addEventListener("loadedmetadata", applySeek, { once: true });
+        }
+      };
 
       speedBtn?.addEventListener("click", () => {
         speedIdx = (speedIdx + 1) % speeds.length;
@@ -6448,76 +7085,160 @@ class AppViewManager {
       });
 
       playBtn?.addEventListener("click", async () => {
+        // Immediate guaranteed pause / cancel if playing or currently loading to play
+        if (!audio.paused || wantPlay) {
+          wantPlay = false;
+          audio.pause();
+          syncUiState();
+          return;
+        }
+
+        // Pause every other audio player
         document.querySelectorAll(".voice-hidden-audio").forEach((otherAudio) => {
           if (otherAudio !== audio && !otherAudio.paused) {
             otherAudio.pause();
-            const otherParent = otherAudio.closest(".custom-voice-player");
-            if (otherParent) {
-              otherParent.querySelector(".icon-play").style.display = "block";
-              otherParent.querySelector(".icon-pause").style.display = "none";
-            }
           }
         });
 
-        if (audio.paused) {
-          if (!isLoaded) {
-            playBtn.style.opacity = "0.6";
-            audio.src = await resolveLectureMediaUrl(audioPath);
-            isLoaded = Boolean(audio.src);
-            playBtn.style.opacity = "1";
+        wantPlay = true;
+        syncUiState();
+
+        const ok = await ensureLoaded();
+        if (!ok || !wantPlay) {
+          if (!ok) {
+            wantPlay = false;
+            this.showToast("تعذر تحميل رابط الصوت. تحققي من الإنترنت وحاولي مجدداً.", "error");
           }
-          audio.play();
-          playIcon.style.display = "none";
-          pauseIcon.style.display = "block";
+          syncUiState();
+          return;
+        }
+
+        audio.playbackRate = speeds[speedIdx];
+        try {
+          await audio.play();
+        } catch (err) {
+          if (err?.name !== "AbortError") {
+            wantPlay = false;
+            console.error("Audio play failed:", err);
+            this.showToast("تعذر تشغيل هذا الملف الصوتي على جهازكِ حالياً.", "error", 4000);
+          }
+        }
+        syncUiState();
+      });
+
+      rewindBtn?.addEventListener("click", async () => {
+        const target = computeSeekTarget(audio.currentTime, getEffectiveDuration(), -AUDIO_SKIP_SECONDS, storedDuration);
+        await seekToSeconds(target);
+      });
+
+      forwardBtn?.addEventListener("click", async () => {
+        const target = computeSeekTarget(audio.currentTime, getEffectiveDuration(), AUDIO_SKIP_SECONDS, storedDuration);
+        await seekToSeconds(target);
+      });
+
+      slider?.addEventListener("input", () => {
+        isSeeking = true;
+        const val = Number(slider.value) || 0;
+        const pct = Math.max(0, Math.min(100, val / 10));
+        slider.style.setProperty("--progress", `${pct}%`);
+        const dur = getEffectiveDuration();
+        if (dur > 0 && currentText) {
+          currentText.textContent = formatLectureDuration((pct / 100) * dur);
+        }
+      });
+
+      const commitSliderSeek = async (force = false) => {
+        if (!force && !isSeeking) return;
+        const val = Number(slider?.value) || 0;
+        const ratio = Math.max(0, Math.min(1, val / 1000));
+        isSeeking = false;
+        if (!isLoaded) {
+          const ok = await ensureLoaded();
+          if (!ok) return;
+        }
+        const applyAfterMeta = () => {
+          const dur = getEffectiveDuration();
+          if (dur > 0) {
+            const target = ratio * dur;
+            try { audio.currentTime = target; } catch (_) {}
+            updateProgressDisplay(target);
+          }
+        };
+        if (audio.readyState >= 1) {
+          applyAfterMeta();
         } else {
-          audio.pause();
-          playIcon.style.display = "block";
+          audio.addEventListener("loadedmetadata", applyAfterMeta, { once: true });
+        }
+      };
+
+      slider?.addEventListener("change", () => commitSliderSeek(true));
+      slider?.addEventListener("pointerup", () => commitSliderSeek(false));
+      slider?.addEventListener("touchend", () => commitSliderSeek(false));
+
+      // Sync UI strictly from real HTMLAudioElement lifecycle events
+      audio.addEventListener("play", () => {
+        wantPlay = true;
+        syncUiState();
+      });
+      audio.addEventListener("playing", () => {
+        isLoadingUrl = false;
+        syncUiState();
+      });
+      audio.addEventListener("pause", () => {
+        wantPlay = false;
+        syncUiState();
+      });
+      audio.addEventListener("waiting", () => {
+        if (wantPlay && loadingIcon && playIcon && pauseIcon) {
+          loadingIcon.style.display = "inline-block";
+          playIcon.style.display = "none";
           pauseIcon.style.display = "none";
         }
+      });
+      audio.addEventListener("canplay", syncUiState);
+      audio.addEventListener("loadedmetadata", () => updateProgressDisplay());
+      audio.addEventListener("durationchange", () => updateProgressDisplay());
+      audio.addEventListener("timeupdate", () => {
+        if (!isSeeking) updateProgressDisplay();
+      });
+      audio.addEventListener("ended", () => {
+        wantPlay = false;
+        syncUiState();
+        if (slider) {
+          slider.value = "0";
+          slider.style.setProperty("--progress", "0%");
+        }
+        if (currentText) currentText.textContent = "00:00";
       });
 
       // Refresh signed URL once if it expires during a long pause (> 1 hour)
       audio.addEventListener("error", async () => {
-        if (!isLoaded || hasRetriedSignedUrl) return;
+        if (!isLoaded || hasRetriedSignedUrl) {
+          wantPlay = false;
+          isLoadingUrl = false;
+          syncUiState();
+          return;
+        }
         hasRetriedSignedUrl = true;
         const resumeAt = audio.currentTime || 0;
         const freshUrl = await resolveLectureMediaUrl(audioPath);
-        if (!freshUrl) return;
+        if (!freshUrl) {
+          wantPlay = false;
+          syncUiState();
+          return;
+        }
         audio.src = freshUrl;
         audio.addEventListener(
           "loadedmetadata",
           () => {
-            if (resumeAt > 0 && Number.isFinite(audio.duration) && resumeAt < audio.duration) {
+            const dur = getEffectiveDuration();
+            if (resumeAt > 0 && dur > 0 && resumeAt < dur) {
               audio.currentTime = resumeAt;
             }
-            audio.play().catch(() => {});
+            if (wantPlay) audio.play().catch(() => {});
           },
           { once: true }
         );
-      });
-
-      audio.addEventListener("timeupdate", () => {
-        if (audio.duration) {
-          const pct = (audio.currentTime / audio.duration) * 100;
-          fill.style.width = `${pct}%`;
-          currentText.textContent = formatLectureDuration(audio.currentTime);
-          totalText.textContent = formatLectureDuration(audio.duration);
-        }
-      });
-
-      audio.addEventListener("ended", () => {
-        playIcon.style.display = "block";
-        pauseIcon.style.display = "none";
-        fill.style.width = "0%";
-        currentText.textContent = "00:00";
-      });
-
-      track?.addEventListener("click", (e) => {
-        if (!audio.duration) return;
-        const rect = track.getBoundingClientRect();
-        const clickX = rect.right - e.clientX;
-        const pct = Math.max(0, Math.min(1, clickX / rect.width));
-        audio.currentTime = pct * audio.duration;
       });
     });
 
