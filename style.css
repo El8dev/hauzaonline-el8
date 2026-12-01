@@ -4574,6 +4574,102 @@ body.dark-theme .lecture-folder-progress-text {
   transform: translateY(-1px);
 }
 
+/* Multi-Audio & Multi-File Pickers, Mode Toggle, and Multi-Track Player Header */
+.lecture-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  border: 1.5px dashed var(--primary-color);
+  background: rgba(37, 99, 235, 0.07);
+  color: var(--primary-color);
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.lecture-picker-btn:hover {
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.lecture-picker-btn:active {
+  transform: scale(0.99);
+}
+
+.lecture-picker-btn-file {
+  border-color: #d97706;
+  background: rgba(245, 158, 11, 0.09);
+  color: #b45309;
+}
+
+body.dark-theme .lecture-picker-btn-file {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.lecture-multi-mode-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+}
+
+.lecture-mode-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.83rem;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.lecture-mode-option input[type="radio"] {
+  accent-color: var(--primary-color);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.voice-track-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--primary-color);
+  padding-bottom: 0.2rem;
+}
+
+.lecture-attachments-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.lecture-media-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
 /* PDF Material Button */
 .btn-pdf-attachment {
   display: inline-flex;

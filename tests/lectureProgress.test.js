@@ -72,4 +72,21 @@ describe("lectureProgress persistence and resume", () => {
     const unchecked = setLectureCompleted(stu, "l1", false, store);
     expect(unchecked.completed).toBe(false);
   });
+
+  it("supports allowAutoComplete: false for multi-track parent progress", () => {
+    const store = createMemoryStorage();
+    const stu = { id: "stu-4" };
+
+    const partial = saveLecturePlaybackPosition(
+      stu,
+      "multi-lec",
+      590,
+      600,
+      { allowAutoComplete: false },
+      store
+    );
+    expect(partial.completed).toBe(false);
+    expect(partial.currentTime).toBe(590);
+    expect(getResumeSeconds(partial)).toBe(590);
+  });
 });

@@ -1,6 +1,6 @@
 /**
- * Lecture media validation, formatting, MIME normalization, batch upload,
- * audio seeking, and subject grouping helpers.
+ * Lecture media validation, formatting, MIME normalization, multi-audio / multi-attachment
+ * helpers, audio seeking, and subject grouping utilities.
  * Keeps client-side limits aligned with the 50 MB Supabase `lectures_media` bucket.
  */
 
@@ -53,6 +53,32 @@ export const ALLOWED_AUDIO_EXTENSIONS = new Set([
   "flac",
 ]);
 
+export const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+]);
+
+export const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([
+  "pdf",
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "doc",
+  "docx",
+  "ppt",
+  "pptx",
+  "txt",
+]);
+
 const EXT_TO_MIME = {
   mp3: "audio/mpeg",
   ogg: "audio/ogg",
@@ -67,6 +93,19 @@ const EXT_TO_MIME = {
   "3gp": "audio/3gpp",
   "3gpp": "audio/3gpp",
   flac: "audio/flac",
+};
+
+const ATTACHMENT_EXT_TO_MIME = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
 };
 
 /**
@@ -114,6 +153,37 @@ export function resolveAudioUploadMime(file) {
 }
 
 /**
+ * Resolve a safe Supabase-accepted attachment Content-Type (PDF, images, Word/PPT/TXT).
+ * @param {{ name?: string, type?: string } | null | undefined} file
+ * @returns {string}
+ */
+export function resolveAttachmentUploadMime(file) {
+  const baseMime = (file?.type || "").split(";")[0].trim().toLowerCase();
+  if (baseMime === "image/jpg") return "image/jpeg";
+  if (baseMime && baseMime !== "application/octet-stream" && ALLOWED_ATTACHMENT_MIME_TYPES.has(baseMime)) {
+    return baseMime;
+  }
+  const ext = (file?.name || "").split(".").pop()?.trim().toLowerCase() || "";
+  return ATTACHMENT_EXT_TO_MIME[ext] || "application/pdf";
+}
+
+/**
+ * Choose a clean icon for an attached lecture file based on extension or MIME type.
+ * @param {string} [name]
+ * @param {string} [mime]
+ * @returns {string}
+ */
+export function getAttachmentIcon(name = "", mime = "") {
+  const ext = String(name || "").split(".").pop()?.toLowerCase() || "";
+  const m = String(mime || "").toLowerCase();
+  if (ext === "pdf" || m === "application/pdf") return "📄";
+  if (["jpg", "jpeg", "png", "webp"].includes(ext) || m.startsWith("image/")) return "🖼️";
+  if (["ppt", "pptx"].includes(ext) || m.includes("presentation") || m.includes("powerpoint")) return "📊";
+  if (["doc", "docx", "txt"].includes(ext) || m.includes("word") || m === "text/plain") return "📝";
+  return "📎";
+}
+
+/**
  * Build a collision-free ASCII storage path inside lectures_media.
  * @param {"audio" | "pdf"} folder
  * @param {string} originalName
@@ -134,13 +204,13 @@ export function buildSafeStoragePath(folder, originalName, fallbackExt = "mp3", 
     .replace(/^_+|_+$/g, "")
     .slice(0, 48);
 
-  const label = /[a-zA-Z0-9]/.test(cleanBase) ? cleanBase : (folder === "pdf" ? "summary" : "lecture");
+  const label = /[a-zA-Z0-9]/.test(cleanBase) ? cleanBase : (folder === "pdf" ? "file" : "lecture");
   const rand = Math.random().toString(36).slice(2, 6);
   return `${folder}/${Date.now()}_${batchIndex}_${rand}_${label}.${ext}`;
 }
 
 /**
- * Strip file extension and normalize separators into a readable default lecture title.
+ * Strip file extension and normalize separators into a readable default lecture/part title.
  * Detects Telegram/auto numeric filenames (e.g. 2_5323679742270907540.ogg) and falls back to baseTitle + part number.
  * @param {string} fileName
  * @param {string} baseTitle
@@ -172,10 +242,27 @@ export function deriveLectureTitleFromFile(fileName, baseTitle, index = 0, total
 }
 
 /**
- * Validate a lecture upload file ("audio" or "pdf") against size and type rules.
- * Accepts valid audio extensions even when OS/browser reports uncommon audio MIME types.
+ * Derive a short part label for an audio track inside a single multi-audio lecture.
+ * @param {string} fileName
+ * @param {number} index
+ * @returns {string}
+ */
+export function deriveAudioPartLabel(fileName, index = 0) {
+  const rawName = String(fileName || "").trim();
+  const withoutExt = rawName.replace(/\.[^/.]+$/, "");
+  const readableName = withoutExt.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+  const isAutoNumericName =
+    !readableName ||
+    /^[\d\s()]+$/.test(readableName) ||
+    /^(?:audio|voice|ptt|rec|recording|aud|wa|telegram|clip)[\s\d()]*$/i.test(readableName);
+  return isAutoNumericName ? `الصوتية ${index + 1}` : readableName;
+}
+
+/**
+ * Validate a lecture upload file ("audio", "pdf", or "attachment") against size and type rules.
+ * Accepts valid extensions even when OS/browser reports uncommon MIME types.
  * @param {{ name?: string, size: number, type?: string } | null | undefined} file
- * @param {"audio" | "pdf"} kind
+ * @param {"audio" | "pdf" | "attachment"} kind
  * @param {{ allowPreCompression?: boolean }} [options]
  * @returns {{ valid: boolean, error?: string, sizeLabel?: string, mb?: string, resolvedMime?: string }}
  */
@@ -220,6 +307,35 @@ export function validateLectureFile(file, kind, options = {}) {
     return { valid: true, mb, sizeLabel, resolvedMime: "application/pdf" };
   }
 
+  if (kind === "attachment") {
+    const isExplicitlyDangerous =
+      hasExplicitMime &&
+      (baseMime === "image/svg+xml" ||
+        baseMime === "text/html" ||
+        baseMime.includes("javascript") ||
+        baseMime.startsWith("video/") ||
+        baseMime.startsWith("audio/"));
+
+    const isValidAttachment =
+      !isExplicitlyDangerous &&
+      (ALLOWED_ATTACHMENT_MIME_TYPES.has(baseMime) ||
+        (!hasExplicitMime && ALLOWED_ATTACHMENT_EXTENSIONS.has(ext)) ||
+        (ext === "pdf" && baseMime === "application/pdf") ||
+        (ALLOWED_ATTACHMENT_EXTENSIONS.has(ext) &&
+          (baseMime.startsWith("image/") || baseMime.startsWith("application/") || baseMime === "text/plain")));
+
+    if (!isValidAttachment) {
+      return {
+        valid: false,
+        error: "❌ صيغة الملف غير مدعومة (المسموح: PDF، صور JPG/PNG/WebP، Word، PowerPoint، أو TXT).",
+        mb,
+        sizeLabel,
+      };
+    }
+
+    return { valid: true, mb, sizeLabel, resolvedMime: resolveAttachmentUploadMime(file) };
+  }
+
   if (kind === "audio") {
     const isExplicitlyNonAudio =
       hasExplicitMime &&
@@ -251,6 +367,89 @@ export function validateLectureFile(file, kind, options = {}) {
 }
 
 /**
+ * Normalize a lecture record into an array of audio items (supports multi-audio JSONB and legacy single audio_path).
+ * @param {object | null | undefined} lecture
+ * @returns {Array<{ path: string, title: string, duration: number, size: number }>}
+ */
+export function getLectureAudioItems(lecture) {
+  if (!lecture) return [];
+  let raw = lecture.audio_items;
+  if (typeof raw === "string") {
+    try { raw = JSON.parse(raw); } catch (_) { raw = []; }
+  }
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw
+      .filter((it) => it && typeof it.path === "string" && it.path.trim() !== "")
+      .map((it) => ({
+        path: it.path.trim(),
+        title: String(it.title || "").trim(),
+        duration: Number(it.duration) || 0,
+        size: Number(it.size) || 0,
+      }));
+  }
+  if (lecture.audio_path) {
+    return [
+      {
+        path: String(lecture.audio_path).trim(),
+        title: "",
+        duration: Number(lecture.audio_duration) || 0,
+        size: Number(lecture.audio_size) || 0,
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Normalize a lecture record into an array of attachment items (supports multi-file JSONB and legacy single pdf_path).
+ * @param {object | null | undefined} lecture
+ * @returns {Array<{ path: string, name: string, size: number, mime: string }>}
+ */
+export function getLectureAttachmentItems(lecture) {
+  if (!lecture) return [];
+  let raw = lecture.attachment_items;
+  if (typeof raw === "string") {
+    try { raw = JSON.parse(raw); } catch (_) { raw = []; }
+  }
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw
+      .filter((it) => it && typeof it.path === "string" && it.path.trim() !== "")
+      .map((it) => ({
+        path: it.path.trim(),
+        name: String(it.name || "ملف مرفق").trim(),
+        size: Number(it.size) || 0,
+        mime: String(it.mime || "application/pdf").trim(),
+      }));
+  }
+  if (lecture.pdf_path) {
+    return [
+      {
+        path: String(lecture.pdf_path).trim(),
+        name: String(lecture.pdf_name || "ملخص الدرس (PDF)").trim(),
+        size: Number(lecture.pdf_size) || 0,
+        mime: "application/pdf",
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Collect all unique storage paths referenced by a lecture for clean storage removal on delete.
+ * @param {object | null | undefined} lecture
+ * @returns {string[]}
+ */
+export function collectLectureStoragePaths(lecture) {
+  if (!lecture) return [];
+  const set = new Set();
+  if (lecture.audio_path) set.add(String(lecture.audio_path).trim());
+  if (lecture.pdf_path) set.add(String(lecture.pdf_path).trim());
+  for (const a of getLectureAudioItems(lecture)) set.add(a.path);
+  for (const f of getLectureAttachmentItems(lecture)) set.add(f.path);
+  return Array.from(set).filter(Boolean);
+}
+
+/**
  * Compute a safe seek target in seconds for skip (-15s/+15s) or scrubbing,
  * gracefully handling NaN / Infinity durations on OGG & WebM streams.
  * @param {number} currentTime
@@ -275,7 +474,7 @@ export function computeSeekTarget(currentTime, duration, deltaSeconds, fallbackD
 
 /**
  * Group an array of lectures into separate subject folders with metadata.
- * @param {Array<{ subject?: string, audio_path?: string, pdf_path?: string, created_at?: string }>} lectures
+ * @param {Array<object>} lectures
  * @returns {Array<{ subject: string, count: number, audioCount: number, pdfCount: number, latestAt: string | null, lectures: Array }>}
  */
 export function groupLecturesBySubject(lectures) {
@@ -296,8 +495,8 @@ export function groupLecturesBySubject(lectures) {
     const group = map.get(subj);
     group.lectures.push(lec);
     group.count += 1;
-    if (lec?.audio_path) group.audioCount += 1;
-    if (lec?.pdf_path) group.pdfCount += 1;
+    group.audioCount += getLectureAudioItems(lec).length;
+    group.pdfCount += getLectureAttachmentItems(lec).length;
     if (lec?.created_at && (!group.latestAt || lec.created_at > group.latestAt)) {
       group.latestAt = lec.created_at;
     }

@@ -25,10 +25,16 @@ CREATE TABLE IF NOT EXISTS public.class_lectures (
     pdf_path TEXT,                               -- مسار ملف PDF في حاوية lectures_media
     pdf_name TEXT,                               -- الاسم الأصلي لملف PDF
     pdf_size BIGINT DEFAULT 0,                   -- حجم ملف PDF بالبايت
+    audio_items JSONB NOT NULL DEFAULT '[]'::jsonb,       -- قائمة الصوتيات داخل المحاضرة الواحدة
+    attachment_items JSONB NOT NULL DEFAULT '[]'::jsonb,  -- قائمة الملفات المرفقة (PDF/صور/مستندات)
     created_by TEXT,                             -- هوية أو بريد المشرف/الأستاذ
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+
+ALTER TABLE public.class_lectures
+    ADD COLUMN IF NOT EXISTS audio_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS attachment_items JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- فهارس للسرعة
 CREATE INDEX IF NOT EXISTS idx_class_lectures_stage ON public.class_lectures(stage);
@@ -186,7 +192,13 @@ VALUES
             'audio/wav', 'audio/x-wav',
             'audio/aac', 'audio/x-aac', 'audio/vnd.dlna.adts',
             'audio/amr', 'audio/3gpp', 'audio/3gpp2', 'audio/flac',
-            'application/pdf'
+            'application/pdf',
+            'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'text/plain'
         ]
     ),
     (

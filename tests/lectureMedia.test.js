@@ -8,8 +8,14 @@ import {
   formatLectureDuration,
   validateLectureFile,
   resolveAudioUploadMime,
+  resolveAttachmentUploadMime,
+  getAttachmentIcon,
   buildSafeStoragePath,
   deriveLectureTitleFromFile,
+  deriveAudioPartLabel,
+  getLectureAudioItems,
+  getLectureAttachmentItems,
+  collectLectureStoragePaths,
   computeSeekTarget,
   groupLecturesBySubject,
   getSupportedRecorderMimeType,
@@ -149,5 +155,48 @@ describe("getSupportedRecorderMimeType", () => {
     expect(getSupportedRecorderMimeType({ isTypeSupported: (t) => t === "audio/webm;codecs=opus" })).toBe("audio/webm;codecs=opus");
     expect(getSupportedRecorderMimeType({ isTypeSupported: (t) => t === "audio/mp4" })).toBe("audio/mp4");
     expect(getSupportedRecorderMimeType({ isTypeSupported: () => false })).toBe("");
+  });
+});
+
+describe("multi-audio and multi-attachment lecture helpers", () => {
+  it("validates PDF, images, Word/PPT attachments and blocks SVG/HTML", () => {
+    expect(validateLectureFile({ name: "page10.jpg", size: 500_000, type: "image/jpeg" }, "attachment").valid).toBe(true);
+    expect(validateLectureFile({ name: "summary.docx", size: 200_000, type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, "attachment").valid).toBe(true);
+    expect(validateLectureFile({ name: "book.pdf", size: 1_000_000, type: "application/pdf" }, "attachment").valid).toBe(true);
+    expect(validateLectureFile({ name: "bad.svg", size: 2000, type: "image/svg+xml" }, "attachment").valid).toBe(false);
+    expect(validateLectureFile({ name: "bad.html", size: 2000, type: "text/html" }, "attachment").valid).toBe(false);
+    expect(resolveAttachmentUploadMime({ name: "page.png", type: "application/octet-stream" })).toBe("image/png");
+    expect(getAttachmentIcon("page.jpg", "image/jpeg")).toBe("🖼️");
+    expect(getAttachmentIcon("notes.pdf", "application/pdf")).toBe("📄");
+  });
+
+  it("normalizes both multi-item JSONB arrays and legacy single-column lecture rows", () => {
+    const legacy = {
+      audio_path: "audio/a.mp3",
+      audio_duration: 120,
+      audio_size: 480000,
+      pdf_path: "pdf/b.pdf",
+      pdf_name: "b.pdf",
+      pdf_size: 100000,
+    };
+    expect(getLectureAudioItems(legacy)).toEqual([{ path: "audio/a.mp3", title: "", duration: 120, size: 480000 }]);
+    expect(getLectureAttachmentItems(legacy)).toEqual([{ path: "pdf/b.pdf", name: "b.pdf", size: 100000, mime: "application/pdf" }]);
+
+    const multi = {
+      audio_path: "audio/1.mp3",
+      audio_items: [
+        { path: "audio/1.mp3", title: "الجزء 1", duration: 100, size: 400000 },
+        { path: "audio/2.mp3", title: "الجزء 2", duration: 200, size: 800000 },
+      ],
+      attachment_items: [
+        { path: "pdf/1.pdf", name: "ملخص.pdf", size: 50000, mime: "application/pdf" },
+        { path: "pdf/2.jpg", name: "صفحة 10.jpg", size: 90000, mime: "image/jpeg" },
+      ],
+    };
+    expect(getLectureAudioItems(multi).length).toBe(2);
+    expect(getLectureAttachmentItems(multi).length).toBe(2);
+    expect(collectLectureStoragePaths(multi)).toEqual(["audio/1.mp3", "audio/2.mp3", "pdf/1.pdf", "pdf/2.jpg"]);
+    expect(deriveAudioPartLabel("2_532367.ogg", 1)).toBe("الصوتية 2");
+    expect(deriveAudioPartLabel("شرح الوضوء.mp3", 0)).toBe("شرح الوضوء");
   });
 });
