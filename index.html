@@ -1252,39 +1252,63 @@
  </div>
 
  <div id="recorded-preview-container" style="display: none; margin-top: 0.5rem; padding: 0.65rem; background: var(--card-bg); border-radius: 8px; border: 1px solid var(--border-color);">
- <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+ <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; flex-wrap: wrap; gap: 0.4rem;">
  <span style="font-size: 0.85rem; font-weight: 700; color: #059669;">✔️ تم تجهيز التسجيل الصوتي بنجاح</span>
  <span id="recorded-file-size" style="font-size: 0.8rem; color: var(--text-muted);"></span>
  </div>
  <audio id="recorded-voice-preview" controls style="width: 100%; height: 40px; border-radius: 6px;"></audio>
+ <button type="button" id="btn-add-recording-to-queue" class="btn-secondary" style="margin-top: 0.5rem; width: 100%; padding: 0.45rem 0.75rem; font-size: 0.83rem; font-weight: 700; color: var(--primary-color);">
+ ➕ إضافة هذا التسجيل لقائمة الصوتيات (لتسجيل بصمة أخرى أو إضافة ملفات صوتية معها)
+ </button>
  </div>
 
  <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 0.55rem;">
  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
- <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">أو اختاري ملفاً صوتياً واحداً أو عدة ملفات صوتية دفعة واحدة (يُضغط تلقائياً لتقليل الحجم قبل الرفع):</span>
- <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
- <button type="button" id="btn-add-more-audio" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem;">➕ إضافة صوتيات أخرى</button>
- <button type="button" id="btn-clear-audio-queue" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem; color: #dc2626;">مسح القائمة</button>
+ <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">اختاري صوتية واحدة أو عدة صوتيات (كل ضغطة تُضيف للقائمة بدون حذف ما قبلها):</span>
+ <button type="button" id="btn-clear-audio-queue" class="btn-secondary" style="display: none; padding: 0.3rem 0.7rem; font-size: 0.8rem; color: #dc2626;">مسح الصوتيات</button>
  </div>
+ <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+ <label for="lecture-audio-upload-file" class="lecture-picker-btn" id="btn-add-more-audio">
+ ➕ اختيار / إضافة صوتية أو عدة صوتيات
+ </label>
+ <input type="file" id="lecture-audio-upload-file" multiple accept=".mp3,.ogg,.oga,.opus,.m4a,.mp4,.wav,.aac,.amr,.3gp,.webm,.flac,audio/*" style="display: none;">
  </div>
- <input type="file" id="lecture-audio-upload-file" multiple accept="audio/*,.opus,.m4a,.mp3,.ogg,.oga,.webm,.wav,.aac,.amr,.3gp,.flac" style="font-size: 0.85rem; width: 100%; max-width: 100%;">
  <label class="lecture-compress-toggle">
  <input type="checkbox" id="lecture-audio-auto-compress" checked>
  <span>🗜️ <strong>ضغط الصوتيات تلقائياً قبل الرفع</strong> — يقلل الحجم حتى 80% لتوفير مساحة التخزين وتسريع الرفع والتشغيل (MP3 واضح للشرح الصوتي)</span>
  </label>
+ <div id="lecture-multi-mode-box" class="lecture-multi-mode-box" style="display: none;">
+ <label class="lecture-mode-option">
+ <input type="radio" name="lecture-multi-mode" id="lecture-multi-mode-single" value="single" checked>
+ <span>📦 <strong>جمع كل الصوتيات داخل محاضرة واحدة</strong> (تظهر معاً: الصوتية 1، الصوتية 2...)</span>
+ </label>
+ <label class="lecture-mode-option">
+ <input type="radio" name="lecture-multi-mode" id="lecture-multi-mode-split" value="split">
+ <span>📚 <strong>نشر كل صوتية كمحاضرة مستقلة</strong> (درس منفصل لكل صوتية)</span>
+ </label>
+ </div>
  <div id="lecture-audio-file-feedback" style="font-size: 0.82rem; color: var(--text-muted);"></div>
  <div id="lecture-audio-queue-container" class="lecture-audio-queue" style="display: none;"></div>
  </div>
  </div>
 
- <!-- PDF Attachment Box -->
+ <!-- Multi-File Attachment Box (PDF, Book Images, Word, PowerPoint) -->
  <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
- <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
- <label style="font-weight: 800; color: var(--primary-color); margin: 0;">📄 ملخص أو كتاب الدرس (PDF)</label>
- <span style="font-size: 0.78rem; color: var(--text-muted);">حد أقصى: 50 ميغابايت</span>
+ <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem;">
+ <label style="font-weight: 800; color: var(--primary-color); margin: 0;">📎 ملفات ومرفقات المحاضرة (PDF، صور صفحات، Word، عروض)</label>
+ <div style="display: flex; align-items: center; gap: 0.5rem;">
+ <span style="font-size: 0.78rem; color: var(--text-muted);">حتى 50 ميغابايت لكل ملف</span>
+ <button type="button" id="btn-clear-files-queue" class="btn-secondary" style="display: none; padding: 0.25rem 0.65rem; font-size: 0.78rem; color: #dc2626;">مسح الملفات</button>
  </div>
- <input type="file" id="lecture-pdf-upload-file" accept="application/pdf" class="form-control" style="width: 100%; padding: 0.45rem; background: var(--card-bg); font-size: 0.85rem;">
- <div id="lecture-pdf-file-feedback" style="font-size: 0.82rem; margin-top: 0.4rem; color: var(--text-muted);"></div>
+ </div>
+ <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+ <label for="lecture-pdf-upload-file" class="lecture-picker-btn lecture-picker-btn-file">
+ ➕ اختيار / إضافة ملف أو عدة ملفات
+ </label>
+ <input type="file" id="lecture-pdf-upload-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.ppt,.pptx,.txt,application/pdf,image/*" style="display: none;">
+ </div>
+ <div id="lecture-pdf-file-feedback" style="font-size: 0.82rem; margin-top: 0.45rem; color: var(--text-muted);"></div>
+ <div id="lecture-files-queue-container" class="lecture-audio-queue" style="display: none; margin-top: 0.5rem;"></div>
  </div>
 
  <div id="lecture-upload-status" style="display: none; padding: 0.75rem; border-radius: var(--radius-sm); margin-bottom: 1rem; font-size: 0.9rem; font-weight: 700;"></div>
@@ -2099,28 +2123,32 @@
  <textarea id="edit-lecture-desc" class="text-input" rows="2" placeholder="ملاحظات توضيحية أو أرقام الصفحات..."></textarea>
  </div>
 
- <!-- Edit / Attach PDF -->
+ <!-- Edit / Attach Multiple Files -->
  <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; margin-bottom: 0.85rem;">
- <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.4rem;">📄 ملخص الدرس (PDF) — إضافة أو استبدال</div>
- <div id="edit-lecture-current-pdf" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.45rem;"></div>
- <label id="edit-lecture-remove-pdf-wrap" style="display: none; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: #dc2626; margin-bottom: 0.5rem; cursor: pointer;">
- <input type="checkbox" id="edit-lecture-remove-pdf">
- <span>حذف ملف الـ PDF الحالي من المحاضرة</span>
+ <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.45rem;">📎 ملفات ومرفقات المحاضرة (PDF، صور، Word، عروض)</div>
+ <div id="edit-lecture-existing-files" class="lecture-audio-queue" style="margin-bottom: 0.55rem;"></div>
+ <label for="edit-lecture-pdf-file" class="lecture-picker-btn lecture-picker-btn-file" style="width: auto; font-size: 0.82rem; padding: 0.42rem 0.9rem;">
+ ➕ إضافة ملف أو عدة ملفات
  </label>
- <input type="file" id="edit-lecture-pdf-file" accept="application/pdf" class="form-control" style="width: 100%; padding: 0.4rem; background: var(--card-bg); font-size: 0.84rem;">
+ <input type="file" id="edit-lecture-pdf-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.ppt,.pptx,.txt,application/pdf,image/*" style="display: none;">
  <div id="edit-lecture-pdf-feedback" style="font-size: 0.8rem; margin-top: 0.35rem; color: var(--text-muted);"></div>
+ <div id="edit-lecture-new-files-queue" class="lecture-audio-queue" style="display: none; margin-top: 0.45rem;"></div>
  </div>
 
- <!-- Optional Replace Audio -->
+ <!-- Edit / Add Multiple Audios -->
  <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; margin-bottom: 1rem;">
- <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.4rem;">🎙️ استبدال الملف الصوتي (اختياري)</div>
- <div id="edit-lecture-current-audio" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.45rem;"></div>
- <input type="file" id="edit-lecture-audio-file" accept="audio/*,.opus,.m4a,.mp3,.ogg,.oga,.webm,.wav,.aac,.amr,.3gp,.flac" style="width: 100%; font-size: 0.84rem;">
+ <div style="font-weight: 800; color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.45rem;">🎙️ صوتيات المحاضرة (إضافة صوتيات جديدة أو حذف الموجودة)</div>
+ <div id="edit-lecture-existing-audios" class="lecture-audio-queue" style="margin-bottom: 0.55rem;"></div>
+ <label for="edit-lecture-audio-file" class="lecture-picker-btn" style="width: auto; font-size: 0.82rem; padding: 0.42rem 0.9rem;">
+ ➕ إضافة صوتية أو عدة صوتيات للمحاضرة
+ </label>
+ <input type="file" id="edit-lecture-audio-file" multiple accept=".mp3,.ogg,.oga,.opus,.m4a,.mp4,.wav,.aac,.amr,.3gp,.webm,.flac,audio/*" style="display: none;">
  <label class="lecture-compress-toggle" style="margin-top: 0.5rem;">
  <input type="checkbox" id="edit-lecture-auto-compress" checked>
- <span>🗜️ ضغط الصوت تلقائياً قبل الاستبدال لتقليل المساحة</span>
+ <span>🗜️ ضغط الصوتيات الجديدة تلقائياً لتقليل المساحة</span>
  </label>
  <div id="edit-lecture-audio-feedback" style="font-size: 0.8rem; margin-top: 0.35rem; color: var(--text-muted);"></div>
+ <div id="edit-lecture-new-audios-queue" class="lecture-audio-queue" style="display: none; margin-top: 0.45rem;"></div>
  </div>
 
  <div id="edit-lecture-status" style="display: none; padding: 0.7rem; border-radius: var(--radius-sm); margin-bottom: 0.85rem; font-size: 0.86rem; font-weight: 700;"></div>

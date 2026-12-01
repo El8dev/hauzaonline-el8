@@ -88,9 +88,11 @@ export function saveLecturePlaybackPosition(student, lectureId, currentTime, dur
   const safeDur = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : (prev.duration || 0);
   const safeCur = Number.isFinite(currentTime) && currentTime > 0 ? Math.floor(currentTime) : 0;
 
+  const allowAutoComplete = options.allowAutoComplete !== false;
   const reachedEnd =
     Boolean(options.forceCompleted) ||
-    (safeDur >= 15 &&
+    (allowAutoComplete &&
+      safeDur >= 15 &&
       (safeCur / safeDur >= COMPLETE_PROGRESS_RATIO || safeDur - safeCur <= COMPLETE_REMAINING_SECONDS));
 
   const completed = Boolean(prev.completed || reachedEnd);
