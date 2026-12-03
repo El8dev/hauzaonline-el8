@@ -211,7 +211,12 @@ class AppViewManager {
     try {
       if (Capacitor && Capacitor.isNativePlatform()) {
         App.addListener("backButton", ({ canGoBack }) => {
-          // 1. Close admin login/settings modal if open
+          // 1. Close admin login/settings/apps modals if open
+          const appsModalEl = document.getElementById("apps-modal");
+          if (appsModalEl && (appsModalEl.style.display === "flex" || appsModalEl.style.display === "block")) {
+            appsModalEl.style.display = "none";
+            return;
+          }
           const adminModal = document.getElementById("admin-modal");
           if (adminModal && (adminModal.style.display === "flex" || adminModal.style.display === "block")) {
             adminModal.style.display = "none";
@@ -5908,10 +5913,14 @@ class AppViewManager {
       if (pwaBtn) pwaBtn.style.display = "inline-block";
     });
 
+    const appsModal = document.getElementById("apps-modal");
     const openAppsModal = (e) => {
       if (e) e.preventDefault();
-      const modal = document.getElementById("apps-modal");
-      if (modal) modal.style.display = "flex";
+      if (appsModal) appsModal.style.display = "flex";
+    };
+    const closeAppsModal = (e) => {
+      if (e) e.preventDefault();
+      if (appsModal) appsModal.style.display = "none";
     };
 
     const headerDownloadBtn = document.getElementById("btn-download-app-header");
@@ -5919,6 +5928,35 @@ class AppViewManager {
 
     const studentBannerDownloadBtn = document.getElementById("btn-open-app-install-student");
     if (studentBannerDownloadBtn) studentBannerDownloadBtn.addEventListener("click", openAppsModal);
+
+    const appsCloseBtn = document.getElementById("apps-close-btn");
+    if (appsCloseBtn) appsCloseBtn.addEventListener("click", closeAppsModal);
+
+    const appsWebRunBtn = document.getElementById("apps-web-run");
+    if (appsWebRunBtn) appsWebRunBtn.addEventListener("click", closeAppsModal);
+
+    if (appsModal) {
+      appsModal.addEventListener("click", (e) => {
+        if (e.target === appsModal) closeAppsModal();
+      });
+    }
+
+    const aboutModal = document.getElementById("about-modal");
+    const aboutCloseBtn = document.getElementById("about-close-btn");
+    if (aboutCloseBtn && aboutModal) {
+      aboutCloseBtn.addEventListener("click", () => {
+        aboutModal.style.display = "none";
+      });
+      aboutModal.addEventListener("click", (e) => {
+        if (e.target === aboutModal) aboutModal.style.display = "none";
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (appsModal && appsModal.style.display !== "none") closeAppsModal();
+      if (aboutModal && aboutModal.style.display !== "none") aboutModal.style.display = "none";
+    });
 
     const pwaActionBtn = document.getElementById("btn-pwa-install-app");
     if (pwaActionBtn) {
