@@ -195,13 +195,18 @@ window.SupabaseStudentRepository = class SupabaseStudentRepository extends windo
   async listAllStudents() {
     const supabase = this.requireClient();
 
-    const { data, error } = await supabase
-      .from("students")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) throw new Error("فشل جلب قائمة الطلاب: " + error.message);
-    return data || [];
+    try {
+      return await window.fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("students")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      );
+    } catch (error) {
+      throw new Error("فشل جلب قائمة الطلاب: " + (error?.message || error));
+    }
   }
 
   async approveStudent(id, stage, section, hawzaNumber) {

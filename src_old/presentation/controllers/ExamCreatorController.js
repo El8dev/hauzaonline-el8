@@ -57,6 +57,10 @@ window.ExamCreatorController = class ExamCreatorController {
 
       await this.view.renderExamResults({ exam, questions, submissions });
     } catch (e) {
+      if (e && e.code === "ADMIN_SESSION_EXPIRED") {
+        this.view.currentUserId = null;
+        this.view.onUnauthenticated();
+      }
       this.view.showError(e.message);
     }
   }

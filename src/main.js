@@ -71,6 +71,7 @@ if (typeof window !== "undefined") {
 const {
   normalizeArabic,
   toLatinDigits,
+  normalizePhone,
   formatScore,
   examType,
   examTargetsStudent,
@@ -2374,6 +2375,25 @@ class AppViewManager {
       this._hashListenerAttached = true;
     }
 
+    if (!this._authListenerAttached) {
+      const sb = window.getSupabaseClient();
+      if (sb && sb.auth && typeof sb.auth.onAuthStateChange === "function") {
+        this._authListenerAttached = true;
+        sb.auth.onAuthStateChange((event, session) => {
+          if (event === "SIGNED_OUT" && this.currentUserId) {
+            this.currentUserId = null;
+            const activeView = document.querySelector(".view-container.active")?.id;
+            if (activeView === "view-dashboard" || activeView === "view-exam-results") {
+              this.onUnauthenticated();
+              this.showToast("انتهت جلسة المشرف، يرجى تسجيل الدخول مجدداً.", "info", 4500);
+            }
+          } else if (session?.user && this.currentUserId) {
+            this.currentUserId = session.user.id;
+          }
+        });
+      }
+    }
+
     const params = new URLSearchParams(window.location.search);
     const examId = params.get("examId") || params.get("exam");
 
@@ -2587,17 +2607,25 @@ class AppViewManager {
           `;
         }
 
-        // Fetch attendance records from Supabase for this specific date
+        // Fetch ALL attendance records for this specific date (paginated)
         let records = [];
         if (supabase) {
-          const { data, error } = await supabase
-            .from("attendance_records")
-            .select("*")
-            .eq("date", selectedDate);
-          // لا نعرض الجميع "غائبات" عند فشل الجلب
-          if (error) throw new Error(error.message);
-          records = data || [];
+          records = await window.fetchAllSupabaseRows((from, to) =>
+            supabase
+              .from("attendance_records")
+              .select("*")
+              .eq("date", selectedDate)
+              .order("id", { ascending: true })
+              .range(from, to)
+          );
         }
+
+        const recByPhone = new Map();
+        const recByStudentId = new Map();
+        records.forEach((r) => {
+          if (r.student_phone && !recByPhone.has(r.student_phone)) recByPhone.set(r.student_phone, r);
+          if (r.student_id && !recByStudentId.has(r.student_id)) recByStudentId.set(r.student_id, r);
+        });
 
         let html = "";
         filteredStudents.forEach((student) => {
@@ -2608,11 +2636,10 @@ class AppViewManager {
           const sectionText = escapeHtml(student.qualification || "غير محدد");
           const studentFullName = `${student.student_name} ${student.surname || ""}`.trim();
 
-          const rec = records.find(
-            (r) =>
-              r.student_phone === phone ||
-              (student.id && r.student_id === student.id),
-          );
+          const rec =
+            (phone && recByPhone.get(phone)) ||
+            (student.id && recByStudentId.get(student.id)) ||
+            null;
 
           if (rec) {
             let timeStr = "مسجلة";
@@ -2628,10 +2655,10 @@ class AppViewManager {
                 <td><strong>${escapeHtml(studentFullName)}</strong></td>
                 <td><span style="font-family: monospace; font-weight: bold;">${escapeHtml(hawzaNumber)}</span></td>
                 <td>${stageText} - ${sectionText}</td>
-                <td style="text-align: center;"><span class="badge success" style="padding: 4px 12px; font-weight: bold;">حاضرة </span></td>
+                <td style="text-align: center;"><span class="badge success" style="padding: 4px 12px; font-weight: bold;">حاضرة ✅</span></td>
                 <td style="text-align: center; color: #15803d; font-weight: 600;">${timeStr}</td>
                 <td style="text-align: center;">
-                  <button class="btn-secondary" style="padding: 3px 10px; font-size: 0.8rem; color: #dc2626; border-color: #fca5a5;" onclick="window.app.deleteAttendanceRecord(${jsArg(rec.id)}, ${jsArg(selectedDate)})"> إلغاء التحضير</button>
+                  <button class="btn-secondary" style="padding: 3px 10px; font-size: 0.8rem; color: #dc2626; border-color: #fca5a5;" onclick="window.app.deleteAttendanceRecord(${jsArg(rec.id)}, ${jsArg(selectedDate)})">✕ إلغاء التحضير</button>
                 </td>
               </tr>
             `;
@@ -2641,10 +2668,10 @@ class AppViewManager {
                 <td><strong>${escapeHtml(studentFullName)}</strong></td>
                 <td><span style="font-family: monospace; font-weight: bold;">${escapeHtml(hawzaNumber)}</span></td>
                 <td>${stageText} - ${sectionText}</td>
-                <td style="text-align: center;"><span class="badge danger" style="padding: 4px 12px; font-weight: bold;">غائبة </span></td>
+                <td style="text-align: center;"><span class="badge danger" style="padding: 4px 12px; font-weight: bold;">غائبة ❌</span></td>
                 <td style="text-align: center; color: #94a3b8;">-</td>
                 <td style="text-align: center;">
-                  <button class="btn-primary" style="padding: 3px 10px; font-size: 0.8rem; background: #16a34a; border-color: #16a34a;" onclick="window.app.markManualAttendance(${jsArg(phone)}, ${jsArg(student.student_name)}, ${jsArg(student.id)}, ${jsArg(selectedDate)})"> تسجيل حضور</button>
+                  <button class="btn-primary" style="padding: 3px 10px; font-size: 0.8rem; background: #16a34a; border-color: #16a34a;" onclick="window.app.markManualAttendance(${jsArg(phone)}, ${jsArg(student.student_name)}, ${jsArg(student.id)}, ${jsArg(selectedDate)})">✓ تسجيل حضور</button>
                 </td>
               </tr>
             `;
@@ -2653,7 +2680,7 @@ class AppViewManager {
 
         tbody.innerHTML = html;
       } else {
-        // SUMMARY VIEW (الملخص التراكمي)
+        // SUMMARY VIEW (الملخص التراكمي — جلب جميع السجلات بدون حد 1000 صف)
         if (thead) {
           thead.innerHTML = `
             <tr>
@@ -2669,15 +2696,30 @@ class AppViewManager {
 
         let allRecords = [];
         if (supabase) {
-          const { data, error } = await supabase
-            .from("attendance_records")
-            .select("*");
-          if (error) throw new Error(error.message);
-          allRecords = data || [];
+          allRecords = await window.fetchAllSupabaseRows((from, to) =>
+            supabase
+              .from("attendance_records")
+              .select("id, student_id, student_phone, date")
+              .order("id", { ascending: true })
+              .range(from, to)
+          );
         }
 
-        const distinctDates = [...new Set(allRecords.map((r) => r.date))];
-        const totalSessionDays = distinctDates.length;
+        const distinctDates = new Set();
+        const datesByPhone = new Map();
+        const datesByStudentId = new Map();
+        allRecords.forEach((r) => {
+          if (r.date) distinctDates.add(r.date);
+          if (r.student_phone) {
+            if (!datesByPhone.has(r.student_phone)) datesByPhone.set(r.student_phone, new Set());
+            datesByPhone.get(r.student_phone).add(r.date || r.id);
+          }
+          if (r.student_id) {
+            if (!datesByStudentId.has(r.student_id)) datesByStudentId.set(r.student_id, new Set());
+            datesByStudentId.get(r.student_id).add(r.date || r.id);
+          }
+        });
+        const totalSessionDays = distinctDates.size;
 
         let html = "";
         filteredStudents.forEach((student) => {
@@ -2688,11 +2730,14 @@ class AppViewManager {
           const sectionText = escapeHtml(student.qualification || "غير محدد");
           const studentFullName = `${student.student_name} ${student.surname || ""}`.trim();
 
-          const studentPresences = allRecords.filter(
-            (r) =>
-              r.student_phone === phone ||
-              (student.id && r.student_id === student.id),
-          ).length;
+          const mergedDates = new Set();
+          if (phone && datesByPhone.has(phone)) {
+            datesByPhone.get(phone).forEach((d) => mergedDates.add(d));
+          }
+          if (student.id && datesByStudentId.has(student.id)) {
+            datesByStudentId.get(student.id).forEach((d) => mergedDates.add(d));
+          }
+          const studentPresences = mergedDates.size;
 
           const absences = Math.max(0, totalSessionDays - studentPresences);
           const commitmentRate =
@@ -3498,64 +3543,34 @@ class AppViewManager {
         });
       }
 
+      const promote = async (a) => {
+        const nextSection = sectionForNextStage(this.getSectionsForStage(a.nextStage), a.qualification);
+        await this.studentRepository.updateStudentStageAndSection(a.id, a.nextStage, nextSection);
+      };
+
+      this._approvedStudentsAll = approved;
+      this._approvedStudentsById = new Map(approved.map((a) => [a.id, a]));
+      this._approvedStageOptionsFn = stageOptions;
+      this._approvedSectionOptsFn = getSectionOpts;
+      this._approvedPromoteFn = promote;
+      this._approvedAfterMutationFn = afterMutation;
+      if (!this._approvedRenderLimit || this._approvedRenderLimit < 100) {
+        this._approvedRenderLimit = 100;
+      }
+
       if (approved.length === 0) {
         appContainer.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا يوجد طلاب معتمدين بعد.</p>`;
       } else {
-        const promoteTitle = (a) => {
-          if (a.canPromote) return `ترقية الطالبة إلى ${a.nextStage}`;
-          if (!a.nextStage) return "الطالبة في المرحلة الأخيرة أو مرحلتها غير موجودة في الهيكلية";
-          return "غير مؤهلة: " + this.describeResultsProblem(a.results);
-        };
-
-        const rows = approved
-          .map(
-            (a) => `
-              <tr data-student-row="${escapeHtml(a.id)}">
-                <td>
-                  <strong>${escapeHtml(a.member_number || a.hawza_number || "-")}</strong>
-                  <button data-edit-hawza class="btn-secondary" style="padding: 0.1rem 0.3rem; font-size: 0.7rem; margin-inline-start: 0.5rem; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color);"></button>
-                </td>
-                <td>${escapeHtml(a.student_name)} ${escapeHtml(a.surname || "")}</td>
-                <td>${escapeHtml(a.student_phone)}</td>
-                <td>${escapeHtml(a.province || a.city || "—")}</td>
-                <td>${escapeHtml(a.birthdate || "—")}</td>
-                <td>${escapeHtml(a.social_status || "—")}</td>
-                <td>${escapeHtml(a.study_type || "—")}</td>
-                <td>${escapeHtml(a.is_student || "—")}</td>
-                <td>
-                   <div style="display:flex; flex-direction:column; gap:4px;">
-                     <select data-edit-stage class="text-input" style="padding:2px 4px; font-size:0.75rem; width:120px;" title="تغيير المرحلة">
-                        ${stageOptions(a.stage)}
-                     </select>
-                     <select data-edit-sec class="text-input" style="padding:2px 4px; font-size:0.75rem; width:120px;" title="تغيير الشعبة">
-                        ${getSectionOpts(a.stage, a.qualification)}
-                     </select>
-                     <button data-save-sec class="btn-primary" style="padding:2px 4px; font-size:0.7rem; width:120px;"> حفظ</button>
-                   </div>
-                </td>
-                <td>${escapeHtml(new Date(a.created_at).toLocaleDateString("ar"))}</td>
-                <td>${this.overallBadge(a.results)}</td>
-                <td>
-                  <div style="display:flex; flex-direction:column; gap:4px;">
-                    <button data-promote class="btn-primary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; border: none; background-color: ${a.canPromote ? "#10b981" : "#9ca3af"}; opacity: ${a.canPromote ? "1" : "0.6"}; cursor: ${a.canPromote ? "pointer" : "not-allowed"};" ${a.canPromote ? "" : "disabled"} title="${escapeHtml(promoteTitle(a))}">ترقية </button>
-                    <button data-delete-student class="btn-danger" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; border: none;">حذف </button>
-                  </div>
-                </td>
-              </tr>
-            `,
-          )
-          .join("");
-
         const eligibleCount = approved.filter((a) => a.canPromote).length;
         appContainer.innerHTML = `
               <div style="margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-                <h4 style="margin: 0; color: var(--primary-color);">قائمة الطلاب المعتمدين (${approved.length})</h4>
+                <h4 id="approved-students-heading" style="margin: 0; color: var(--primary-color);">قائمة الطلاب المعتمدين (${approved.length})</h4>
                 <button id="btn-promote-all-successful" class="btn-primary" style="padding: 0.5rem 1.25rem; font-weight: 800; background-color: #10b981; border: none;" ${eligibleCount ? "" : "disabled"}>
-                  ترقية جميع الناجحين  (${eligibleCount})
+                  ترقية جميع الناجحين (${eligibleCount})
                 </button>
               </div>
               <p class="text-muted" style="font-size:0.8rem; margin: 0 0 0.75rem;">الترقية متاحة فقط للطالبة الناجحة في جميع مواد مرحلتها (نصف السنة + النهائي ≥ 50 لكل مادة، أو بعد الدور الثاني).</p>
-              <div class="table-scroll-hint"> اسحب الجدول أفقياً للاطلاع على جميع البيانات والنتائج</div>
+              <div class="table-scroll-hint">↔️ اسحب الجدول أفقياً للاطلاع على جميع البيانات والنتائج</div>
               <div class="results-table-scroller">
               <table class="results-table">
                 <thead>
@@ -3574,22 +3589,16 @@ class AppViewManager {
                     <th>إجراء</th>
                   </tr>
                 </thead>
-                <tbody>
-                  ${rows}
-                </tbody>
+                <tbody id="approved-students-tbody"></tbody>
               </table>
               </div>
+              <div id="approved-students-pagination" style="margin-top: 0.85rem; display: flex; justify-content: center; gap: 0.6rem; flex-wrap: wrap; align-items: center;"></div>
             `;
-
-        const promote = async (a) => {
-          const nextSection = sectionForNextStage(this.getSectionsForStage(a.nextStage), a.qualification);
-          await this.studentRepository.updateStudentStageAndSection(a.id, a.nextStage, nextSection);
-        };
 
         const promoteAllBtn = document.getElementById("btn-promote-all-successful");
         if (promoteAllBtn) {
           promoteAllBtn.addEventListener("click", async () => {
-            const eligible = approved.filter((a) => a.canPromote);
+            const eligible = (this._approvedStudentsAll || []).filter((a) => a.canPromote);
             if (eligible.length === 0) {
               this.showToast("لا يوجد طلاب ناجحين ومستوفين لشروط الترقية حالياً.", "info");
               return;
@@ -3609,7 +3618,7 @@ class AppViewManager {
             }
             this.hideLoading();
             this.showNotificationModal({
-              title: failures.length ? "اكتملت الترقية مع بعض الأخطاء" : "تمت الترقية الجماعية بنجاح! ",
+              title: failures.length ? "اكتملت الترقية مع بعض الأخطاء" : "تمت الترقية الجماعية بنجاح! ✅",
               message: `تم ترقية <strong>${successCount}</strong> طالب إلى مرحلتهم التالية.` +
                 (failures.length ? `<br><br>تعذرت ترقية:<br>${failures.map(escapeHtml).join("<br>")}` : ""),
               type: failures.length ? "info" : "success",
@@ -3618,69 +3627,101 @@ class AppViewManager {
           });
         }
 
-        approved.forEach((a) => {
-          const row = appContainer.querySelector(`[data-student-row="${CSS.escape(a.id)}"]`);
-          if (!row) return;
-          const stageSel = row.querySelector("[data-edit-stage]");
-          const secSel = row.querySelector("[data-edit-sec]");
-
-          stageSel.addEventListener("change", () => {
-            secSel.innerHTML = getSectionOpts(stageSel.value);
-          });
-
-          row.querySelector("[data-promote]").addEventListener("click", async () => {
-            if (!a.canPromote) return;
-            if (!confirm(`هل أنت متأكد من ترقية الطالبة من '${a.stage}' إلى '${a.nextStage}'؟`)) return;
-            this.showLoading();
-            try {
-              await promote(a);
-              this.hideLoading();
-              this.showNotificationModal({
-                title: "تمت الترقية بنجاح! ",
-                message: `تم ترقية الطالبة <strong>${escapeHtml(a.student_name)}</strong> إلى <strong>${escapeHtml(a.nextStage)}</strong>.`,
-                type: "success",
-              });
-              await afterMutation();
-            } catch (e) {
-              this.showError(e.message);
+        // ربط الأحداث بالتفويض (Event Delegation) لتسريع العرض عند وجود آلاف الطالبات
+        if (!appContainer.dataset.delegated) {
+          appContainer.dataset.delegated = "1";
+          appContainer.addEventListener("change", (e) => {
+            const stageSel = e.target.closest("[data-edit-stage]");
+            if (!stageSel) return;
+            const row = stageSel.closest("tr[data-student-row]");
+            const secSel = row?.querySelector("[data-edit-sec]");
+            if (secSel && this._approvedSectionOptsFn) {
+              secSel.innerHTML = this._approvedSectionOptsFn(stageSel.value);
             }
           });
 
-          row.querySelector("[data-delete-student]").addEventListener("click", async () => {
-            if (!confirm(`هل أنت متأكد من حذف عضوية الطالبة "${a.student_name}"؟ سيُحذف سجل حضورها، وتبقى نتائج امتحاناتها محفوظة.`)) return;
-            this.showLoading();
-            try {
-              await this.studentRepository.deleteStudent(a.id);
-              await afterMutation();
-            } catch (e) {
-              this.showError(e.message);
+          appContainer.addEventListener("click", async (e) => {
+            const moreBtn = e.target.closest("[data-approved-load-more]");
+            if (moreBtn) {
+              this._approvedRenderLimit = (this._approvedRenderLimit || 100) + 150;
+              this.filterApprovedStudents();
+              return;
             }
-          });
+            const allBtn = e.target.closest("[data-approved-show-all]");
+            if (allBtn) {
+              this._approvedRenderLimit = (this._approvedStudentsAll?.length || 10000);
+              this.filterApprovedStudents();
+              return;
+            }
 
-          row.querySelector("[data-edit-hawza]").addEventListener("click", async () => {
-            const newNum = prompt("أدخل الرقم الحوزوي الجديد:", a.member_number || a.hawza_number || "");
-            if (newNum === null || newNum.trim() === "") return;
-            this.showLoading();
-            try {
-              await this.studentRepository.updateStudentMemberNumber(a.id, newNum.trim());
-              await afterMutation();
-            } catch (e) {
-              this.showError(e.message);
-            }
-          });
+            const row = e.target.closest("tr[data-student-row]");
+            if (!row) return;
+            const studentId = row.dataset.studentRow;
+            const a = this._approvedStudentsById?.get(studentId);
+            if (!a) return;
 
-          row.querySelector("[data-save-sec]").addEventListener("click", async () => {
-            this.showLoading();
-            try {
-              await this.studentRepository.updateStudentStageAndSection(a.id, stageSel.value, secSel.value);
-              this.hideLoading();
-              this.showToast("تم حفظ المرحلة والشعبة بنجاح!", "success");
-              this.invalidateAcademicData();
-            } catch (e) {
-              this.showError(e.message);
+            if (e.target.closest("[data-promote]")) {
+              if (!a.canPromote) return;
+              if (!confirm(`هل أنت متأكد من ترقية الطالبة من '${a.stage}' إلى '${a.nextStage}'؟`)) return;
+              this.showLoading();
+              try {
+                await this._approvedPromoteFn(a);
+                this.hideLoading();
+                this.showNotificationModal({
+                  title: "تمت الترقية بنجاح! ✅",
+                  message: `تم ترقية الطالبة <strong>${escapeHtml(a.student_name)}</strong> إلى <strong>${escapeHtml(a.nextStage)}</strong>.`,
+                  type: "success",
+                });
+                await this._approvedAfterMutationFn();
+              } catch (err) {
+                this.showError(err.message);
+              }
+              return;
+            }
+
+            if (e.target.closest("[data-delete-student]")) {
+              if (!confirm(`هل أنت متأكد من حذف عضوية الطالبة "${a.student_name}"؟ سيُحذف سجل حضورها، وتبقى نتائج امتحاناتها محفوظة.`)) return;
+              this.showLoading();
+              try {
+                await this.studentRepository.deleteStudent(a.id);
+                await this._approvedAfterMutationFn();
+              } catch (err) {
+                this.showError(err.message);
+              }
+              return;
+            }
+
+            if (e.target.closest("[data-edit-hawza]")) {
+              const newNum = prompt("أدخل الرقم الحوزوي الجديد:", a.member_number || a.hawza_number || "");
+              if (newNum === null || newNum.trim() === "") return;
+              this.showLoading();
+              try {
+                await this.studentRepository.updateStudentMemberNumber(a.id, newNum.trim());
+                await this._approvedAfterMutationFn();
+              } catch (err) {
+                this.showError(err.message);
+              }
+              return;
+            }
+
+            if (e.target.closest("[data-save-sec]")) {
+              const stageSel = row.querySelector("[data-edit-stage]");
+              const secSel = row.querySelector("[data-edit-sec]");
+              if (!stageSel || !secSel) return;
+              this.showLoading();
+              try {
+                await this.studentRepository.updateStudentStageAndSection(a.id, stageSel.value, secSel.value);
+                a.stage = stageSel.value;
+                a.qualification = secSel.value;
+                this.hideLoading();
+                this.showToast("تم حفظ المرحلة والشعبة بنجاح! ✅", "success");
+                this.invalidateAcademicData();
+              } catch (err) {
+                this.showError(err.message);
+              }
             }
           });
-        });
+        }
       }
 
       this.filterPendingStudents();
@@ -4444,9 +4485,29 @@ class AppViewManager {
     const searchDigits = toLatinDigits(searchInput?.value || "").trim();
 
     const students = (this.academicCache && this.academicCache.students) || [];
-    const findStudent = (sub) =>
-      students.find((s) => s.student_phone && s.student_phone === sub.studentPhone) ||
-      (!sub.studentPhone ? students.find((s) => s.student_name === sub.studentName) : null);
+    const byPhone = new Map();
+    const byNormPhone = new Map();
+    const byNormName = new Map();
+    students.forEach((s) => {
+      if (s.student_phone) {
+        if (!byPhone.has(s.student_phone)) byPhone.set(s.student_phone, s);
+        const np = normalizePhone(s.student_phone);
+        if (np && !byNormPhone.has(np)) byNormPhone.set(np, s);
+      }
+      const nn = normalizeArabic(s.student_name || "");
+      if (nn && !byNormName.has(nn)) byNormName.set(nn, s);
+      const nf = normalizeArabic(`${s.student_name || ""} ${s.surname || ""}`);
+      if (nf && !byNormName.has(nf)) byNormName.set(nf, s);
+    });
+
+    const findStudent = (sub) => {
+      if (sub.studentPhone) {
+        const direct = byPhone.get(sub.studentPhone) || byNormPhone.get(normalizePhone(sub.studentPhone));
+        if (direct) return direct;
+      }
+      const normSubName = normalizeArabic(sub.studentName || "");
+      return normSubName ? byNormName.get(normSubName) || null : null;
+    };
 
     let filteredSubmissions = submissions.map((sub) => ({ sub, student: findStudent(sub) }));
     if (stageFilter || qualFilter) {
@@ -4508,9 +4569,9 @@ class AppViewManager {
             if (selectedIndices(ans).length === 0) return `<td style="color: var(--text-muted);">-</td>`;
             const earned = gradeAnswer(q, ans);
             const full = earned >= (Number(q.points) || 1) - 0.001;
-            const icon = full ? "" : earned > 0 ? "◐" : "";
-            const color = full ? "green" : earned > 0 ? "#d97706" : "red";
-            return `<td style="color: ${color}; font-weight: bold;" title="${formatScore(earned)} / ${formatScore(q.points)}">${icon}</td>`;
+            const icon = full ? "✅" : earned > 0 ? "◐" : "❌";
+            const color = full ? "#16a34a" : earned > 0 ? "#d97706" : "#dc2626";
+            return `<td style="color: ${color}; font-weight: bold; font-size: 1rem;" title="${formatScore(earned)} / ${formatScore(q.points)}">${icon}</td>`;
           })
           .join("");
         const where = student ? `${student.stage || ""} / ${student.qualification || ""}` : "—";
@@ -4534,7 +4595,7 @@ class AppViewManager {
     if (metaContainer) {
       metaContainer.innerHTML = `
         <div class="results-table-header-strip">
-          <div class="table-scroll-hint"> اسحب الجدول أفقياً للاطلاع على جميع الأسئلة والدرجات</div>
+          <div class="table-scroll-hint">↔️ اسحب الجدول أفقياً للاطلاع على جميع الأسئلة والدرجات</div>
           <div class="table-scroll-nav-btns no-print">
             <button type="button" class="btn-scroll-nav" onclick="window.scrollResultsTable(320)" title="التمرير لليمين (الاسم)">
               ▶ الأسماء
@@ -4544,7 +4605,7 @@ class AppViewManager {
             </button>
           </div>
         </div>
-        <p class="text-muted" style="font-size:0.85rem; margin: 0.35rem 0 0.75rem;">عدد التسليمات: ${filteredSubmissions.length} |  صحيحة، ◐ صحيحة جزئياً،  خاطئة، - بدون إجابة</p>
+        <p class="text-muted" style="font-size:0.85rem; margin: 0.35rem 0 0.75rem;">عدد التسليمات: ${filteredSubmissions.length} | ✅ صحيحة، ◐ صحيحة جزئياً، ❌ خاطئة، - بدون إجابة</p>
       `;
     }
 
@@ -4640,17 +4701,17 @@ class AppViewManager {
 
                   if (isModel) {
                     borderStyle = "2px dashed #4caf50";
-                    badge = ` <span style="font-size:11px; font-weight:700; color:#2e7d32; margin-inline-start:auto;"> إجابة نموذجية</span>`;
+                    badge = ` <span style="font-size:11px; font-weight:700; color:#2e7d32; margin-inline-start:auto;">✅ إجابة نموذجية</span>`;
                   }
                   if (isSelected) {
                     if (isModel) {
                       bgColor = "#e8f5e9";
                       borderStyle = "1px solid #4caf50";
-                      badge += ` <span class="badge success" style="font-size:9px; margin-inline-start:0.5rem;">إجابتها </span>`;
+                      badge += ` <span class="badge success" style="font-size:9px; margin-inline-start:0.5rem;">إجابتها ✅</span>`;
                     } else {
                       bgColor = "#ffebee";
                       borderStyle = "1px solid #f44336";
-                      badge += ` <span class="badge danger" style="font-size:9px; margin-inline-start:0.5rem;">إجابتها </span>`;
+                      badge += ` <span class="badge danger" style="font-size:9px; margin-inline-start:0.5rem;">إجابتها ❌</span>`;
                     }
                   }
 
@@ -4677,6 +4738,10 @@ class AppViewManager {
       document.getElementById("student-exam-details-modal").classList.add("active");
     } catch (e) {
       this.hideLoading();
+      if (e && e.code === "ADMIN_SESSION_EXPIRED") {
+        this.currentUserId = null;
+        this.onUnauthenticated();
+      }
       this.showError("فشل فتح تفاصيل ورقة الإجابة: " + e.message);
     }
   }
@@ -4741,7 +4806,8 @@ class AppViewManager {
 
         history.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
 
-        registry[stud.student_phone] = {
+        const regKey = stud.student_phone || stud.id;
+        registry[regKey] = {
           id: stud.id,
           raw: stud,
           name: stud.student_name,
@@ -4762,6 +4828,7 @@ class AppViewManager {
       });
 
       this.currentRegistry = registry;
+      this._registryRenderLimit = 80;
       this.filterRegistry();
     } catch (e) {
       this.showError("حدث خطأ أثناء تحميل السجل التراكمي: " + e.message);
@@ -4770,23 +4837,29 @@ class AppViewManager {
     }
   }
 
-  renderFilteredRegistry(students) {
+  renderFilteredRegistry(students, limit = null) {
     const container = document.getElementById("students-cumulative-registry-container");
     if (!container) return;
+
+    this._lastFilteredRegistryStudents = students;
 
     if (students.length === 0) {
       container.innerHTML = `<p class="text-muted text-center" style="padding: 1.5rem 0;">لا توجد بيانات مطابقة.</p>`;
       return;
     }
 
-    container.innerHTML = students
+    const effectiveLimit = limit || this._registryRenderLimit || 80;
+    const visible = students.slice(0, effectiveLimit);
+    const remaining = students.length - visible.length;
+
+    const cardsHtml = visible
       .map((student) => {
         const subs = student.submissions;
         const r = student.results;
         const avatarColor = subs.length > 0 ? "var(--primary-color)" : "var(--text-muted)";
         const passed = r && r.overall === "pass";
         const scoreClass = passed ? "compact-stat-pass" : "compact-stat-fail";
-        const scoreIcon = passed ? "" : r && r.overall === "pending" ? "" : "";
+        const scoreIcon = passed ? "✅" : r && r.overall === "pending" ? "⏳" : "";
         const scoreText = r
           ? `${OVERALL_LABELS[r.overall]}${r.average !== null ? ` ${formatScore(r.average)}` : ""}`
           : "—";
@@ -4801,6 +4874,7 @@ class AppViewManager {
           student.telegram && student.telegram !== "—"
             ? `<span class="compact-pill" title="تليجرام"> ${escapeHtml(student.telegram)}</span>`
             : "";
+        const lookupKey = student.phone || student.id;
 
         return `
           <div class="compact-student-card" style="border-right: 4px solid ${avatarColor};">
@@ -4811,7 +4885,7 @@ class AppViewManager {
                 </div>
                 <div class="compact-card-name-group">
                   <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
-                    <span class="compact-card-name"> ${escapeHtml(student.name)}</span>
+                    <span class="compact-card-name"> ${escapeHtml(student.name)}${student.surname ? ` ${escapeHtml(student.surname)}` : ""}</span>
                     ${hawzaPill}
                   </div>
                   <div class="compact-pills-row" style="margin-top:2px;">
@@ -4840,13 +4914,13 @@ class AppViewManager {
             </div>
 
             <div class="compact-card-actions">
-              <button onclick="window.app.openStudentProfile(${jsArg(student.phone)})" class="btn-primary compact-action-btn">
+              <button onclick="window.app.openStudentProfile(${jsArg(lookupKey)})" class="btn-primary compact-action-btn">
                  الملف
               </button>
               <button onclick="window.app.showStudentAttendance(${jsArg(student.id)}, ${jsArg(student.name)}, ${jsArg(student.phone)})" class="btn-secondary compact-action-btn">
                  الحضور
               </button>
-              <button onclick="window.app.openCertificateModal(${jsArg(student.phone)})" class="btn-primary compact-action-btn" style="background: linear-gradient(135deg, #d97706, #b45309); border: none; font-weight: 700;">
+              <button onclick="window.app.openCertificateModal(${jsArg(lookupKey)})" class="btn-primary compact-action-btn" style="background: linear-gradient(135deg, #d97706, #b45309); border: none; font-weight: 700;">
                  الشهادة
               </button>
             </div>
@@ -4854,22 +4928,50 @@ class AppViewManager {
         `;
       })
       .join("");
+
+    const pagerHtml =
+      remaining > 0
+        ? `
+          <div style="display:flex; justify-content:center; align-items:center; gap:0.6rem; flex-wrap:wrap; padding: 0.75rem 0;">
+            <span class="text-muted" style="font-size:0.82rem;">عرض ${visible.length} من أصل ${students.length} طالبة</span>
+            <button type="button" id="btn-registry-load-more" class="btn-secondary" style="padding:0.4rem 1rem; font-size:0.85rem;">عرض المزيد (+100)</button>
+            <button type="button" id="btn-registry-show-all" class="btn-secondary" style="padding:0.4rem 1rem; font-size:0.85rem;">عرض الكل (${students.length})</button>
+          </div>
+        `
+        : `<div class="text-muted text-center" style="font-size:0.8rem; padding-top:0.25rem;">إجمالي النتائج: ${students.length} طالبة</div>`;
+
+    container.innerHTML = cardsHtml + pagerHtml;
+
+    document.getElementById("btn-registry-load-more")?.addEventListener("click", () => {
+      this._registryRenderLimit = (this._registryRenderLimit || 80) + 100;
+      this.renderFilteredRegistry(this._lastFilteredRegistryStudents || []);
+    });
+    document.getElementById("btn-registry-show-all")?.addEventListener("click", () => {
+      this._registryRenderLimit = (this._lastFilteredRegistryStudents?.length || 10000);
+      this.renderFilteredRegistry(this._lastFilteredRegistryStudents || []);
+    });
   }
 
   getFilteredRegistryStudents() {
-    const searchQuery = normalizeArabic(document.getElementById("registry-search-input")?.value || "");
+    const rawSearch = document.getElementById("registry-search-input")?.value || "";
+    const searchQuery = normalizeArabic(rawSearch);
     const stageFilter = document.getElementById("registry-stage-filter")?.value || "";
     const qualFilter = document.getElementById("registry-qual-filter")?.value || "";
 
     let students = Object.values(this.currentRegistry || {});
     if (searchQuery) {
-      const digits = toLatinDigits(searchQuery);
-      students = students.filter(
-        (s) =>
-          normalizeArabic(`${s.name} ${s.surname || ""}`).includes(searchQuery) ||
+      const digits = toLatinDigits(rawSearch).replace(/\s+/g, "");
+      const tokens = searchQuery.split(" ").filter(Boolean);
+      students = students.filter((s) => {
+        const fullName = normalizeArabic(`${s.name} ${s.surname || ""}`);
+        const matchesName = fullName.includes(searchQuery) || (tokens.length > 1 && tokens.every((t) => fullName.includes(t)));
+        const matchesDigits = Boolean(digits) && (
+          normalizePhone(s.phone || "").includes(digits) ||
           (s.phone || "").includes(digits) ||
-          String(s.hawza_number).includes(digits),
-      );
+          String(s.hawza_number || "").includes(digits)
+        );
+        return matchesName || matchesDigits;
+      });
     }
     if (stageFilter) {
       students = students.filter((s) => normalizeArabic(s.stage) === normalizeArabic(stageFilter));
@@ -4882,6 +4984,7 @@ class AppViewManager {
 
   filterRegistry() {
     if (!this.currentRegistry) return;
+    this._registryRenderLimit = 80;
     const students = this.getFilteredRegistryStudents();
     students.sort((a, b) => b.submissions.length - a.submissions.length);
     this.renderFilteredRegistry(students);
@@ -5544,38 +5647,108 @@ class AppViewManager {
 
   filterApprovedStudents() {
     const searchInput = document.getElementById("approved-students-search-input");
-    const container = document.getElementById("approved-students-container");
-    if (!container) return;
-    const query = normalizeArabic(searchInput?.value || "").trim().toLowerCase();
-    const digits = toLatinDigits(query);
+    const tbody = document.getElementById("approved-students-tbody");
+    const pager = document.getElementById("approved-students-pagination");
+    const heading = document.getElementById("approved-students-heading");
+    const allApproved = this._approvedStudentsAll;
+    if (!tbody || !Array.isArray(allApproved)) return;
 
-    const rows = container.querySelectorAll("tbody tr");
-    let visibleCount = 0;
-    rows.forEach((tr) => {
-      if (tr.id === "approved-search-no-results") return;
-      if (!query) {
-        tr.style.display = "";
-        visibleCount++;
-        return;
-      }
-      const text = normalizeArabic(tr.textContent || "").toLowerCase();
-      const matches = text.includes(query) || (digits && text.includes(digits));
-      tr.style.display = matches ? "" : "none";
-      if (matches) visibleCount++;
-    });
+    const rawQuery = searchInput?.value || "";
+    const query = normalizeArabic(rawQuery);
+    const digits = toLatinDigits(rawQuery).replace(/\s+/g, "");
+    const tokens = query ? query.split(" ").filter(Boolean) : [];
 
-    const tbody = container.querySelector("tbody");
-    let noResultsRow = document.getElementById("approved-search-no-results");
-    if (visibleCount === 0 && query && tbody && rows.length > 0) {
-      if (!noResultsRow) {
-        noResultsRow = document.createElement("tr");
-        noResultsRow.id = "approved-search-no-results";
-        noResultsRow.innerHTML = `<td colspan="12" class="text-center text-muted" style="padding: 1.5rem;">لا يوجد طلاب معتمدين يطابقون البحث الحالي.</td>`;
-        tbody.appendChild(noResultsRow);
+    const matched = !query && !digits
+      ? allApproved
+      : allApproved.filter((a) => {
+          const textPool = normalizeArabic(
+            `${a.student_name || ""} ${a.surname || ""} ${a.stage || ""} ${a.qualification || ""} ${a.province || ""} ${a.city || ""}`
+          );
+          const matchesText =
+            Boolean(query) &&
+            (textPool.includes(query) || (tokens.length > 1 && tokens.every((t) => textPool.includes(t))));
+          const hawzaStr = String(a.member_number || a.hawza_number || "");
+          const phoneStr = String(a.student_phone || "");
+          const matchesDigits =
+            Boolean(digits) &&
+            (hawzaStr.includes(digits) || phoneStr.includes(digits) || normalizePhone(phoneStr).includes(digits));
+          return matchesText || matchesDigits;
+        });
+
+    if (heading) {
+      heading.textContent =
+        query || digits
+          ? `قائمة الطلاب المعتمدين (${matched.length} من أصل ${allApproved.length})`
+          : `قائمة الطلاب المعتمدين (${allApproved.length})`;
+    }
+
+    if (matched.length === 0) {
+      tbody.innerHTML = `<tr id="approved-search-no-results"><td colspan="12" class="text-center text-muted" style="padding: 1.5rem;">لا يوجد طلاب معتمدين يطابقون البحث الحالي.</td></tr>`;
+      if (pager) pager.innerHTML = "";
+      return;
+    }
+
+    const limit = query || digits ? Math.max(200, this._approvedRenderLimit || 100) : (this._approvedRenderLimit || 100);
+    const visible = matched.slice(0, limit);
+    const remaining = matched.length - visible.length;
+
+    const stageOptions = this._approvedStageOptionsFn || ((sel) => `<option value="${escapeHtml(sel || "")}" selected>${escapeHtml(sel || "")}</option>`);
+    const getSectionOpts = this._approvedSectionOptsFn || ((_st, sel) => `<option value="${escapeHtml(sel || "")}" selected>${escapeHtml(sel || "")}</option>`);
+    const promoteTitle = (a) => {
+      if (a.canPromote) return `ترقية الطالبة إلى ${a.nextStage}`;
+      if (!a.nextStage) return "الطالبة في المرحلة الأخيرة أو مرحلتها غير موجودة في الهيكلية";
+      return "غير مؤهلة: " + this.describeResultsProblem(a.results);
+    };
+
+    tbody.innerHTML = visible
+      .map(
+        (a) => `
+          <tr data-student-row="${escapeHtml(a.id)}">
+            <td>
+              <strong>${escapeHtml(a.member_number || a.hawza_number || "-")}</strong>
+              <button data-edit-hawza class="btn-secondary" title="تعديل الرقم الحوزوي" style="padding: 0.12rem 0.38rem; font-size: 0.72rem; margin-inline-start: 0.4rem; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color);">✏️</button>
+            </td>
+            <td>${escapeHtml(a.student_name)} ${escapeHtml(a.surname || "")}</td>
+            <td>${escapeHtml(a.student_phone)}</td>
+            <td>${escapeHtml(a.province || a.city || "—")}</td>
+            <td>${escapeHtml(a.birthdate || "—")}</td>
+            <td>${escapeHtml(a.social_status || "—")}</td>
+            <td>${escapeHtml(a.study_type || "—")}</td>
+            <td>${escapeHtml(a.is_student || "—")}</td>
+            <td>
+               <div style="display:flex; flex-direction:column; gap:4px;">
+                 <select data-edit-stage class="text-input" style="padding:2px 4px; font-size:0.75rem; width:120px;" title="تغيير المرحلة">
+                    ${stageOptions(a.stage)}
+                 </select>
+                 <select data-edit-sec class="text-input" style="padding:2px 4px; font-size:0.75rem; width:120px;" title="تغيير الشعبة">
+                    ${getSectionOpts(a.stage, a.qualification)}
+                 </select>
+                 <button data-save-sec class="btn-primary" style="padding:2px 4px; font-size:0.7rem; width:120px;">💾 حفظ</button>
+               </div>
+            </td>
+            <td>${escapeHtml(new Date(a.created_at).toLocaleDateString("ar"))}</td>
+            <td>${this.overallBadge(a.results)}</td>
+            <td>
+              <div style="display:flex; flex-direction:column; gap:4px;">
+                <button data-promote class="btn-primary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; border: none; background-color: ${a.canPromote ? "#10b981" : "#9ca3af"}; opacity: ${a.canPromote ? "1" : "0.6"}; cursor: ${a.canPromote ? "pointer" : "not-allowed"};" ${a.canPromote ? "" : "disabled"} title="${escapeHtml(promoteTitle(a))}">ترقية</button>
+                <button data-delete-student class="btn-danger" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; border: none;">حذف</button>
+              </div>
+            </td>
+          </tr>
+        `,
+      )
+      .join("");
+
+    if (pager) {
+      if (remaining > 0) {
+        pager.innerHTML = `
+          <span class="text-muted" style="font-size:0.82rem;">عرض ${visible.length} من أصل ${matched.length} طالبة (البحث يشمل جميع الـ ${allApproved.length} طالبة)</span>
+          <button type="button" data-approved-load-more class="btn-secondary" style="padding:0.4rem 1rem; font-size:0.85rem;">عرض المزيد (+150)</button>
+          <button type="button" data-approved-show-all class="btn-secondary" style="padding:0.4rem 1rem; font-size:0.85rem;">عرض الكل (${matched.length})</button>
+        `;
+      } else {
+        pager.innerHTML = `<span class="text-muted" style="font-size:0.8rem;">تم عرض جميع النتائج (${matched.length} طالبة)</span>`;
       }
-      noResultsRow.style.display = "";
-    } else if (noResultsRow) {
-      noResultsRow.style.display = "none";
     }
   }
 
