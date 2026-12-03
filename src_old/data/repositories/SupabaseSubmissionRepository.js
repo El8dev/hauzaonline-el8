@@ -45,25 +45,36 @@ window.SupabaseSubmissionRepository = class SupabaseSubmissionRepository extends
   async getSubmissionsByExam(examId) {
     const supabase = this.requireClient();
 
-    const { data, error } = await supabase
-      .from("submissions")
-      .select("*")
-      .eq("exam_id", examId)
-      .order("submitted_at", { ascending: false });
-
-    if (error) throw new Error("فشل جلب قائمة النتائج: " + error.message);
-    return data || [];
+    try {
+      return await window.fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("submissions")
+          .select("*")
+          .eq("exam_id", examId)
+          .order("submitted_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      );
+    } catch (error) {
+      throw new Error("فشل جلب قائمة النتائج: " + (error?.message || error));
+    }
   }
 
-  // للمشرف: كل التسليمات بطلب واحد بدلاً من طلب لكل امتحان
+  // للمشرف: كل التسليمات مع جلب جميع الصفحات لتجاوز حد 1000 صف
   async listAllSubmissions() {
     const supabase = this.requireClient();
-    const { data, error } = await supabase
-      .from("submissions")
-      .select("*")
-      .order("submitted_at", { ascending: false });
-    if (error) throw new Error("فشل جلب النتائج: " + error.message);
-    return data || [];
+    try {
+      return await window.fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("submissions")
+          .select("*")
+          .order("submitted_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      );
+    } catch (error) {
+      throw new Error("فشل جلب النتائج: " + (error?.message || error));
+    }
   }
 
   // للطالبة: نتائجها فقط (exam_id, score, max_score, submitted_at)

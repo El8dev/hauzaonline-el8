@@ -49,6 +49,23 @@ window.getSupabaseClient = function getSupabaseClient() {
   return null;
 }
 
+// جلب جميع الصفوف عبر التصفّح (Pagination) لتجاوز حد Supabase الافتراضي البالغ 1000 صف لكل طلب
+window.fetchAllSupabaseRows = async function fetchAllSupabaseRows(makeQuery, pageSize = 1000) {
+  const all = [];
+  let from = 0;
+  const maxPages = 100;
+  for (let page = 0; page < maxPages; page++) {
+    const to = from + pageSize - 1;
+    const { data, error } = await makeQuery(from, to);
+    if (error) throw error;
+    const batch = Array.isArray(data) ? data : [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+};
+
 // يكتشف عدم وجود دالة RPC في قاعدة البيانات (قبل تشغيل ملف التحديث SQL)
 window.isMissingRpcError = function isMissingRpcError(error) {
   if (!error) return false;

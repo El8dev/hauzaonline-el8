@@ -43,7 +43,7 @@ window.AuthController = class AuthController {
       }
       return user;
     }
-    await this.client.auth.signOut();
+    await this.client.auth.signOut({ scope: "local" });
     this.view.onUnauthenticated();
     this.view.showError("هذا الحساب غير مخوّل بالدخول إلى لوحة الإدارة.");
     return null;
@@ -95,7 +95,8 @@ window.AuthController = class AuthController {
     if (!supabase) return;
 
     try {
-      await supabase.auth.signOut();
+      // scope: "local" يخرج من هذا الجهاز فقط ولا يقطع جلسات بقية المشرفين على نفس الحساب
+      await supabase.auth.signOut({ scope: "local" });
       this.view.onUnauthenticated();
     } catch (e) {
       console.error("SignOut error:", e.message);

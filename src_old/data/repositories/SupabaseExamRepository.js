@@ -131,14 +131,36 @@ window.SupabaseExamRepository = class SupabaseExamRepository extends window.IExa
       throw new Error("لم يتم الاتصال بـ Supabase. يرجى التأكد من ضبط إعدادات Supabase (URL و API Key).");
     }
 
-    // Direct table query because admin is authenticated and needs correct_option_index
-    const { data, error } = await supabase
-      .from("questions")
-      .select("id, exam_id, question_text, options, correct_option_index, points, created_at")
-      .eq("exam_id", examId)
-      .order("created_at", { ascending: true });
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session) {
+      const err = new Error("انتهت جلسة المشرف. يرجى تسجيل الدخول مجدداً لعرض الأسئلة والنتائج.");
+      err.code = "ADMIN_SESSION_EXPIRED";
+      throw err;
+    }
 
+    const fetchQuestions = () =>
+      supabase
+        .from("questions")
+        .select("id, exam_id, question_text, options, correct_option_index, points, created_at")
+        .eq("exam_id", examId)
+        .order("created_at", { ascending: true });
+
+    let { data, error } = await fetchQuestions();
     if (error) throw new Error("فشل جلب الأسئلة: " + error.message);
+
+    // إذا عادت الأسئلة فارغة ربما انتهى التوكن للتو؛ نجدد الجلسة مرة واحدة قبل الاعتماد
+    if (!data || data.length === 0) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      if (!refreshed?.session) {
+        const err = new Error("انتهت جلسة المشرف. يرجى تسجيل الدخول مجدداً لعرض الأسئلة والنتائج.");
+        err.code = "ADMIN_SESSION_EXPIRED";
+        throw err;
+      }
+      const retry = await fetchQuestions();
+      if (retry.error) throw new Error("فشل جلب الأسئلة: " + retry.error.message);
+      data = retry.data;
+    }
+
     return data || [];
   }
 
@@ -148,8 +170,18 @@ window.SupabaseExamRepository = class SupabaseExamRepository extends window.IExa
     if (!supabase) {
       throw new Error("لم يتم الاتصال بـ Supabase. يرجى التأكد من ضبط إعدادات Supabase (URL و API Key).");
     }
-    const { data, error } = await supabase.from("questions").select("exam_id, points");
-    if (error) throw new Error("فشل جلب درجات الأسئلة: " + error.message);
+    let data = [];
+    try {
+      data = await window.fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("questions")
+          .select("id, exam_id, points")
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+    } catch (error) {
+      throw new Error("فشل جلب درجات الأسئلة: " + (error?.message || error));
+    }
     const max = {};
     (data || []).forEach((q) => {
       max[q.exam_id] = (max[q.exam_id] || 0) + (Number(q.points) || 0);
@@ -179,15 +211,21 @@ window.SupabaseExamRepository = class SupabaseExamRepository extends window.IExa
     if (!supabase) {
       throw new Error("لم يتم الاتصال بـ Supabase. يرجى التأكد من ضبط إعدادات Supabase (URL و API Key).");
     }
-    
-    const { data, error } = await supabase
-      .from("exams")
-      .select("*")
-      .order("created_at", { ascending: false });
 
-    if (error) throw new Error("فشل جلب قائمة الامتحانات: " + error.message);
-    let rawExams = data || [];
-    
+    let rawExams = [];
+    try {
+      rawExams = await window.fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("exams")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      );
+    } catch (error) {
+      throw new Error("فشل جلب قائمة الامتحانات: " + (error?.message || error));
+    }
+
     // خريطة تحويل إلى كائن Exam حتى تعمل دوال مثل isActive()
     return rawExams.map(e => new window.Exam(e));
   }
