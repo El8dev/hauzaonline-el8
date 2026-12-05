@@ -32,6 +32,7 @@ import {
   getLecturesCompletionStats,
   findLastInProgressLecture,
 } from "./lectureProgress.js";
+import { filterAndRankStudents, scoreStudentSearchMatch } from "./studentSearch.js";
 
 import "../src_old/domain/entities/Exam.js";
 import "../src_old/domain/entities/Question.js";
@@ -2633,13 +2634,14 @@ class AppViewManager {
         });
 
         let html = "";
-        filteredStudents.forEach((student) => {
+        filteredStudents.forEach((student, idx) => {
           const phone = student.student_phone || student.phone;
           const hawzaNumber =
             student.member_number || student.hawza_number || "غير محدد";
           const stageText = escapeHtml(student.stage || "غير محدد");
           const sectionText = escapeHtml(student.qualification || "غير محدد");
           const studentFullName = `${student.student_name} ${student.surname || ""}`.trim();
+          const rowAttrs = `data-orig-idx="${idx}" data-hawza="${escapeHtml(hawzaNumber)}" data-name="${escapeHtml(studentFullName)}" data-phone="${escapeHtml(phone || "")}"`;
 
           const rec =
             (phone && recByPhone.get(phone)) ||
@@ -2656,7 +2658,7 @@ class AppViewManager {
               });
             }
             html += `
-              <tr style="background: rgba(22, 163, 74, 0.03);">
+              <tr ${rowAttrs} style="background: rgba(22, 163, 74, 0.03);">
                 <td><strong>${escapeHtml(studentFullName)}</strong></td>
                 <td><span style="font-family: monospace; font-weight: bold;">${escapeHtml(hawzaNumber)}</span></td>
                 <td>${stageText} - ${sectionText}</td>
@@ -2669,7 +2671,7 @@ class AppViewManager {
             `;
           } else {
             html += `
-              <tr>
+              <tr ${rowAttrs}>
                 <td><strong>${escapeHtml(studentFullName)}</strong></td>
                 <td><span style="font-family: monospace; font-weight: bold;">${escapeHtml(hawzaNumber)}</span></td>
                 <td>${stageText} - ${sectionText}</td>
@@ -2727,13 +2729,14 @@ class AppViewManager {
         const totalSessionDays = distinctDates.size;
 
         let html = "";
-        filteredStudents.forEach((student) => {
+        filteredStudents.forEach((student, idx) => {
           const phone = student.student_phone || student.phone;
           const hawzaNumber =
             student.member_number || student.hawza_number || "غير محدد";
           const stageText = escapeHtml(student.stage || "غير محدد");
           const sectionText = escapeHtml(student.qualification || "غير محدد");
           const studentFullName = `${student.student_name} ${student.surname || ""}`.trim();
+          const rowAttrs = `data-orig-idx="${idx}" data-hawza="${escapeHtml(hawzaNumber)}" data-name="${escapeHtml(studentFullName)}" data-phone="${escapeHtml(phone || "")}"`;
 
           const mergedDates = new Set();
           if (phone && datesByPhone.has(phone)) {
@@ -2751,7 +2754,7 @@ class AppViewManager {
               : 100;
 
           html += `
-            <tr>
+            <tr ${rowAttrs}>
               <td><strong>${escapeHtml(studentFullName)}</strong></td>
               <td><span style="font-family: monospace; font-weight: bold;">${escapeHtml(hawzaNumber)}</span></td>
               <td>${stageText} - ${sectionText}</td>
@@ -3406,8 +3409,8 @@ class AppViewManager {
             valB = b.student_name || "";
             break;
           case "hawza_number":
-            valA = a.member_number || a.hawza_number || 0;
-            valB = b.member_number || b.hawza_number || 0;
+            valA = Number(a.member_number || a.hawza_number) || 0;
+            valB = Number(b.member_number || b.hawza_number) || 0;
             break;
           case "stage":
             valA = a.stage || "";
@@ -4486,8 +4489,6 @@ class AppViewManager {
     const stageFilter = document.getElementById("results-stage-filter")?.value || "";
     const qualFilter = document.getElementById("results-qual-filter")?.value || "";
     const searchInput = document.getElementById("results-search-input");
-    const searchQuery = normalizeArabic(searchInput?.value || "").trim().toLowerCase();
-    const searchDigits = toLatinDigits(searchInput?.value || "").trim();
 
     const students = (this.academicCache && this.academicCache.students) || [];
     const byPhone = new Map();
@@ -4524,29 +4525,6 @@ class AppViewManager {
       });
     }
 
-    if (searchQuery || searchDigits) {
-      filteredSubmissions = filteredSubmissions.filter(({ sub, student }) => {
-        const subName = normalizeArabic(sub.studentName || "").toLowerCase();
-        const subPhone = (sub.studentPhone || "").replace(/\s+/g, "");
-        const studentName = normalizeArabic(student?.student_name || "").toLowerCase();
-        const studentSurname = normalizeArabic(student?.surname || "").toLowerCase();
-        const studentHawza = String(student?.hawza_number || student?.member_number || "");
-        const studentPhone = (student?.student_phone || "").replace(/\s+/g, "");
-
-        const matchesText = searchQuery && (
-          subName.includes(searchQuery) ||
-          studentName.includes(searchQuery) ||
-          studentSurname.includes(searchQuery)
-        );
-        const matchesDigits = searchDigits && (
-          subPhone.includes(searchDigits) ||
-          studentPhone.includes(searchDigits) ||
-          studentHawza.includes(searchDigits)
-        );
-        return Boolean(matchesText || matchesDigits);
-      });
-    }
-
     filteredSubmissions.sort((a, b) => {
       const stageA = a.student?.stage || "";
       const stageB = b.student?.stage || "";
@@ -4556,6 +4534,23 @@ class AppViewManager {
       if (qualA !== qualB) return qualA.localeCompare(qualB, "ar");
       return (a.sub.studentName || "").localeCompare(b.sub.studentName || "", "ar");
     });
+
+    const rawSearch = searchInput?.value || "";
+    if (rawSearch.trim()) {
+      filteredSubmissions = filterAndRankStudents(
+        filteredSubmissions,
+        rawSearch,
+        ({ sub, student }) => ({
+          student_name: student?.student_name || sub.studentName || "",
+          surname: student?.surname || "",
+          member_number: student?.member_number ?? student?.hawza_number ?? "",
+          student_phone: student?.student_phone || sub.studentPhone || "",
+          stage: student?.stage || "",
+          qualification: student?.qualification || "",
+        }),
+        ({ sub }) => `${sub.studentName || ""} ${sub.studentPhone || ""}`,
+      );
+    }
 
     if (filteredSubmissions.length === 0) {
       if (metaContainer) metaContainer.innerHTML = "";
@@ -4959,30 +4954,19 @@ class AppViewManager {
 
   getFilteredRegistryStudents() {
     const rawSearch = document.getElementById("registry-search-input")?.value || "";
-    const searchQuery = normalizeArabic(rawSearch);
     const stageFilter = document.getElementById("registry-stage-filter")?.value || "";
     const qualFilter = document.getElementById("registry-qual-filter")?.value || "";
 
     let students = Object.values(this.currentRegistry || {});
-    if (searchQuery) {
-      const digits = toLatinDigits(rawSearch).replace(/\s+/g, "");
-      const tokens = searchQuery.split(" ").filter(Boolean);
-      students = students.filter((s) => {
-        const fullName = normalizeArabic(`${s.name} ${s.surname || ""}`);
-        const matchesName = fullName.includes(searchQuery) || (tokens.length > 1 && tokens.every((t) => fullName.includes(t)));
-        const matchesDigits = Boolean(digits) && (
-          normalizePhone(s.phone || "").includes(digits) ||
-          (s.phone || "").includes(digits) ||
-          String(s.hawza_number || "").includes(digits)
-        );
-        return matchesName || matchesDigits;
-      });
-    }
     if (stageFilter) {
       students = students.filter((s) => normalizeArabic(s.stage) === normalizeArabic(stageFilter));
     }
     if (qualFilter) {
       students = students.filter((s) => normalizeArabic(s.qualification) === normalizeArabic(qualFilter));
+    }
+    students.sort((a, b) => b.submissions.length - a.submissions.length);
+    if (rawSearch.trim()) {
+      students = filterAndRankStudents(students, rawSearch);
     }
     return students;
   }
@@ -4991,7 +4975,6 @@ class AppViewManager {
     if (!this.currentRegistry) return;
     this._registryRenderLimit = 80;
     const students = this.getFilteredRegistryStudents();
-    students.sort((a, b) => b.submissions.length - a.submissions.length);
     this.renderFilteredRegistry(students);
   }
 
@@ -5659,32 +5642,13 @@ class AppViewManager {
     if (!tbody || !Array.isArray(allApproved)) return;
 
     const rawQuery = searchInput?.value || "";
-    const query = normalizeArabic(rawQuery);
-    const digits = toLatinDigits(rawQuery).replace(/\s+/g, "");
-    const tokens = query ? query.split(" ").filter(Boolean) : [];
-
-    const matched = !query && !digits
-      ? allApproved
-      : allApproved.filter((a) => {
-          const textPool = normalizeArabic(
-            `${a.student_name || ""} ${a.surname || ""} ${a.stage || ""} ${a.qualification || ""} ${a.province || ""} ${a.city || ""}`
-          );
-          const matchesText =
-            Boolean(query) &&
-            (textPool.includes(query) || (tokens.length > 1 && tokens.every((t) => textPool.includes(t))));
-          const hawzaStr = String(a.member_number || a.hawza_number || "");
-          const phoneStr = String(a.student_phone || "");
-          const matchesDigits =
-            Boolean(digits) &&
-            (hawzaStr.includes(digits) || phoneStr.includes(digits) || normalizePhone(phoneStr).includes(digits));
-          return matchesText || matchesDigits;
-        });
+    const hasQuery = Boolean(rawQuery.trim());
+    const matched = hasQuery ? filterAndRankStudents(allApproved, rawQuery) : allApproved;
 
     if (heading) {
-      heading.textContent =
-        query || digits
-          ? `قائمة الطلاب المعتمدين (${matched.length} من أصل ${allApproved.length})`
-          : `قائمة الطلاب المعتمدين (${allApproved.length})`;
+      heading.textContent = hasQuery
+        ? `قائمة الطلاب المعتمدين (${matched.length} من أصل ${allApproved.length})`
+        : `قائمة الطلاب المعتمدين (${allApproved.length})`;
     }
 
     if (matched.length === 0) {
@@ -5693,7 +5657,7 @@ class AppViewManager {
       return;
     }
 
-    const limit = query || digits ? Math.max(200, this._approvedRenderLimit || 100) : (this._approvedRenderLimit || 100);
+    const limit = hasQuery ? Math.max(200, this._approvedRenderLimit || 100) : (this._approvedRenderLimit || 100);
     const visible = matched.slice(0, limit);
     const remaining = matched.length - visible.length;
 
@@ -5761,27 +5725,58 @@ class AppViewManager {
     const searchInput = document.getElementById("admin-attendance-search-input");
     const tbody = document.getElementById("admin-attendance-tbody");
     if (!tbody) return;
-    const query = normalizeArabic(searchInput?.value || "").trim().toLowerCase();
-    const digits = toLatinDigits(query);
+    const rawQuery = (searchInput?.value || "").trim();
 
-    const rows = tbody.querySelectorAll("tr");
-    let visibleCount = 0;
-    rows.forEach((tr) => {
-      if (tr.id === "attendance-search-no-results") return;
-      if (tr.children.length === 1 && tr.children[0].hasAttribute("colspan")) return;
-      if (!query) {
-        tr.style.display = "";
-        visibleCount++;
-        return;
-      }
-      const text = normalizeArabic(tr.textContent || "").toLowerCase();
-      const matches = text.includes(query) || (digits && text.includes(digits));
-      tr.style.display = matches ? "" : "none";
-      if (matches) visibleCount++;
+    const dataRows = Array.from(tbody.querySelectorAll("tr")).filter((tr) => {
+      if (tr.id === "attendance-search-no-results") return false;
+      if (tr.children.length === 1 && tr.children[0].hasAttribute("colspan")) return false;
+      return true;
     });
 
+    let visibleCount = 0;
+    if (!rawQuery) {
+      if (tbody.dataset.reordered === "1") {
+        dataRows.sort((a, b) => Number(a.dataset.origIdx || 0) - Number(b.dataset.origIdx || 0));
+        const frag = document.createDocumentFragment();
+        dataRows.forEach((tr) => {
+          tr.style.display = "";
+          frag.appendChild(tr);
+        });
+        tbody.appendChild(frag);
+        delete tbody.dataset.reordered;
+      } else {
+        dataRows.forEach((tr) => {
+          tr.style.display = "";
+        });
+      }
+      visibleCount = dataRows.length;
+    } else {
+      const scored = dataRows.map((tr) => {
+        const score = scoreStudentSearchMatch(
+          {
+            student_name: tr.dataset.name || "",
+            member_number: tr.dataset.hawza || "",
+            student_phone: tr.dataset.phone || "",
+          },
+          rawQuery,
+          tr.textContent || "",
+        );
+        return { tr, score, origIdx: Number(tr.dataset.origIdx || 0) };
+      });
+      scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.origIdx - b.origIdx));
+      const frag = document.createDocumentFragment();
+      scored.forEach(({ tr, score }) => {
+        const matches = score > 0;
+        tr.style.display = matches ? "" : "none";
+        frag.appendChild(tr);
+        if (matches) visibleCount++;
+      });
+      tbody.appendChild(frag);
+      tbody.dataset.reordered = "1";
+    }
+
     let noResultsRow = document.getElementById("attendance-search-no-results");
-    if (visibleCount === 0 && query && rows.length > 0) {
+    if (visibleCount === 0 && rawQuery && dataRows.length > 0) {
       if (!noResultsRow) {
         noResultsRow = document.createElement("tr");
         noResultsRow.id = "attendance-search-no-results";
