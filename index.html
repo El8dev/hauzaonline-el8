@@ -8,12 +8,12 @@
  <title>حوزة أم البنين النسوية الإلكترونية | Hawzat Um Al Bannen</title>
  
  <!-- Favicons & App Icons for Web & Google Search -->
- <link rel="icon" type="image/x-icon" href="/favicon.ico">
- <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
- <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
- <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
- <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
- <link rel="manifest" href="/site.webmanifest">
+ <link rel="icon" type="image/x-icon" href="./favicon.ico">
+ <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png">
+ <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+ <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png">
+ <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+ <link rel="manifest" href="./site.webmanifest">
 
  <!-- SEO & Discoverability -->
  <meta name="description" content="حوزة أم البنين النسوية الإلكترونية (Hawzat Um Al Bannen Online for Women) - منصة تعليمية متكاملة للامتحانات. Developed by El8.">
@@ -51,11 +51,11 @@
  }
  }
  </script>
- <link rel="stylesheet" href="/style.css">
+ <link rel="stylesheet" href="./style.css">
  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
- <link rel="stylesheet" type="text/css" href="https://npmcdn.com/flatpickr/dist/themes/airbnb.css">
- <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
- <script src="https://npmcdn.com/flatpickr/dist/l10n/ar.js"></script>
+ <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/airbnb.css">
+ <script defer src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ar.js"></script>
 </head>
 
 <body dir="rtl">
@@ -183,12 +183,15 @@
  </div>
 
  <!-- Student Portal Navigation Tabs (Quick Switch) -->
- <div id="student-portal-tabs" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.4rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
- <button type="button" class="student-portal-tab-btn active" id="tab-student-login-btn" style="flex: 1; padding: 0.55rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: var(--primary-color); color: white; cursor: pointer; transition: all 0.2s;">
+ <div id="student-portal-tabs" style="display: flex; gap: 0.45rem; margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.4rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+ <button type="button" class="student-portal-tab-btn active" id="tab-student-login-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: var(--primary-color); color: white; cursor: pointer; transition: all 0.2s;">
  تسجيل الدخول
  </button>
- <button type="button" class="student-portal-tab-btn" id="tab-student-register-btn" style="flex: 1; padding: 0.55rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
+ <button type="button" class="student-portal-tab-btn" id="tab-student-register-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
  تقديم طلب جديد
+ </button>
+ <button type="button" class="student-portal-tab-btn" id="tab-student-search-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
+ البحث والاستعلام
  </button>
  </div>
 
@@ -450,6 +453,48 @@
  </svg>
  </span>
  </a>
+
+ <p style="margin-top: 1.15rem; text-align: center; font-size: 0.86rem; color: var(--text-muted);" class="fluid-p max-text-width">
+ نسيتِ رقمكِ الحوزوي أو تريدين متابعة حالة طلبكِ؟
+ <a href="#" id="go-to-student-search-btn" style="color: var(--primary-color); font-weight: 700; text-decoration: none;">استعلام آمن عن العضوية</a>
+ </p>
+ </div>
+
+ <!-- Secure Student Self-Lookup Card -->
+ <div class="form-card" id="student-lookup-card" style="display: none;">
+ <div class="card-title">🔍 الاستعلام عن الرقم الحوزوي وحالة التسجيل</div>
+ <p class="fluid-p max-text-width text-muted" style="font-size: 0.9rem; margin-top: -0.35rem; margin-bottom: 1rem;">
+ أدخلي اسمكِ الكامل ورقم الواتساب الذي سجّلتِ به لمعرفة رقمكِ الحوزوي، مرحلتكِ الدراسية، أو حالة اعتماد طلبكِ.
+ </p>
+ <div style="margin-bottom: 1.1rem; padding: 0.65rem 0.85rem; background: rgba(27, 61, 140, 0.06); border-right: 4px solid var(--primary-color); border-radius: 6px; font-size: 0.82rem; color: var(--text-muted);">
+ 🔒 لحماية خصوصية الطالبات، يتطلب الاستعلام تطابق <strong>الاسم ورقم الواتساب معاً</strong>، وتظهر بياناتكِ فقط.
+ </div>
+
+ <form id="student-lookup-form" style="margin-bottom: 1.25rem;">
+ <div class="form-group">
+ <label for="student-lookup-name">الاسم الكامل المسجل</label>
+ <input type="text" id="student-lookup-name" class="text-input" placeholder="مثال: فاطمة علي حسن" required>
+ </div>
+ <div class="form-group">
+ <label for="student-lookup-phone">رقم الواتساب المسجل</label>
+ <input type="tel" id="student-lookup-phone" class="text-input" placeholder="07xxxxxxxxx" inputmode="tel"
+ oninput="this.value = this.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/[^0-9+]/g, '')" required>
+ </div>
+ <button type="submit" id="student-lookup-submit-btn" class="btn-primary" style="width: 100%; font-weight: 700;">
+ بحث واستعلام عن بياناتي
+ </button>
+ </form>
+
+ <div id="student-lookup-results-container"></div>
+
+ <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+ <button type="button" class="btn-secondary" id="lookup-back-to-verify-btn" style="padding: 0.45rem 1rem; font-size: 0.85rem;">
+ العودة لتسجيل الدخول
+ </button>
+ <button type="button" class="btn-secondary" id="lookup-go-to-register-btn" style="padding: 0.45rem 1rem; font-size: 0.85rem;">
+ تقديم طلب التحاق جديد
+ </button>
+ </div>
  </div>
 
   <!-- Student Exams List Card -->

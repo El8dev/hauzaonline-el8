@@ -211,6 +211,13 @@ class AppViewManager {
   initNativeAppListeners() {
     try {
       if (Capacitor && Capacitor.isNativePlatform()) {
+        document.body.classList.add("is-native-app");
+        // إخفاء أزرار وبانر «تحميل التطبيق» داخل تطبيق الأندرويد المثبّت بالفعل
+        const downloadHeaderBtn = document.getElementById("btn-download-app-header");
+        if (downloadHeaderBtn) downloadHeaderBtn.style.display = "none";
+        const installBanner = document.getElementById("student-app-install-banner");
+        if (installBanner) installBanner.style.display = "none";
+
         App.addListener("backButton", ({ canGoBack }) => {
           // 1. Close admin login/settings/apps modals if open
           const appsModalEl = document.getElementById("apps-modal");
@@ -1208,6 +1215,7 @@ class AppViewManager {
       "student-onboarding-card",
       "student-request-card",
       "student-verify-card",
+      "student-lookup-card",
       "student-exams-list-card",
     ];
     cards.forEach((id) => {
@@ -1226,6 +1234,7 @@ class AppViewManager {
         portalTabs.style.display = "flex";
         const loginBtn = document.getElementById("tab-student-login-btn");
         const registerBtn = document.getElementById("tab-student-register-btn");
+        const searchBtn = document.getElementById("tab-student-search-btn");
         
         const updateBtnStyle = (btn, isActive) => {
           if (!btn) return;
@@ -1242,7 +1251,8 @@ class AppViewManager {
 
         updateBtnStyle(loginBtn, cardId === "student-verify-card");
         updateBtnStyle(registerBtn, cardId === "student-onboarding-card" || cardId === "student-request-card");
-              }
+        updateBtnStyle(searchBtn, cardId === "student-lookup-card");
+      }
     }
 
     if (updateHash) {
@@ -2147,6 +2157,29 @@ class AppViewManager {
       this.currentOnboardStep = 1;
       this.updateOnboardSteps();
     });
+    const openStudentLookup = (e) => {
+      if (e) e.preventDefault();
+      this.showStudentCard("student-lookup-card");
+      const resBox = document.getElementById("student-lookup-results-container");
+      if (resBox && !resBox.innerHTML.trim()) {
+        resBox.innerHTML = "";
+      }
+      document.getElementById("student-lookup-name")?.focus();
+    };
+    document.getElementById("tab-student-search-btn")?.addEventListener("click", openStudentLookup);
+    document.getElementById("go-to-student-search-btn")?.addEventListener("click", openStudentLookup);
+    document.getElementById("lookup-back-to-verify-btn")?.addEventListener("click", () => {
+      this.showStudentCard("student-verify-card");
+    });
+    document.getElementById("lookup-go-to-register-btn")?.addEventListener("click", () => {
+      this.showStudentCard("student-onboarding-card");
+      this.currentOnboardStep = 1;
+      this.updateOnboardSteps();
+    });
+    document.getElementById("student-lookup-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await this.handleStudentSelfLookup();
+    });
 
     // تهيئة بحث وتصفية امتحانات الطالبة
     this.setupStudentExamSearch();
@@ -2357,6 +2390,111 @@ class AppViewManager {
           this.restoreDefaultView(true);
         }
       });
+    }
+  }
+
+  async handleStudentSelfLookup() {
+    const nameInput = document.getElementById("student-lookup-name");
+    const phoneInput = document.getElementById("student-lookup-phone");
+    const resultsBox = document.getElementById("student-lookup-results-container");
+    const submitBtn = document.getElementById("student-lookup-submit-btn");
+    if (!resultsBox) return;
+
+    const rawName = (nameInput?.value || "").trim();
+    const rawPhone = (phoneInput?.value || "").trim();
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "جاري التحقق والاستعلام...";
+    }
+    resultsBox.innerHTML = `<p class="text-muted text-center" style="padding: 1rem 0;">جاري البحث الآمن في السجلات...</p>`;
+
+    try {
+      const record = await this.studentRepository.lookupStudentSelf(rawName, rawPhone);
+
+      if (!record) {
+        resultsBox.innerHTML = `
+          <div style="padding: 1rem; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.3); color: #991b1b; line-height: 1.7;">
+            <strong>لم يتم العثور على سجل مطابق.</strong><br>
+            تأكدي من كتابة <strong>الاسم الكامل</strong> كما تم التسجيل به و<strong>رقم الواتساب الصحيح</strong> معاً، أو قدمي طلب التحاق جديد إذا لم تسجّلي سابقاً.
+          </div>
+        `;
+        return;
+      }
+
+      if (record.status === "pending") {
+        resultsBox.innerHTML = `
+          <div style="padding: 1rem; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); color: #92400e; line-height: 1.7;">
+            <div style="font-weight: 800; font-size: 1rem; margin-bottom: 0.35rem;">⏳ طلبكِ قيد المراجعة لدى الإدارة</div>
+            <div>الاسم المسجل: <strong>${escapeHtml(record.student_name)}</strong></div>
+            <div style="font-size: 0.88rem; margin-top: 0.35rem;">سيظهر رقمكِ الحوزوي هنا فور موافقة الإدارة على الطلب.</div>
+          </div>
+        `;
+        return;
+      }
+
+      if (record.status === "rejected") {
+        resultsBox.innerHTML = `
+          <div style="padding: 1rem; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.3); color: #991b1b; line-height: 1.7;">
+            <div style="font-weight: 800; font-size: 1rem; margin-bottom: 0.35rem;">❌ حالة الطلب: غير مقبول</div>
+            <div>الاسم المسجل: <strong>${escapeHtml(record.student_name)}</strong></div>
+            <div style="font-size: 0.88rem; margin-top: 0.35rem;">يرجى التواصل مع إدارة الحوزة للاستفسار أو إعادة التقديم.</div>
+          </div>
+        `;
+        return;
+      }
+
+      const hawzaNum = record.hawza_number != null ? String(record.hawza_number) : "—";
+      const placement = [record.stage, record.qualification ? `شعبة ${record.qualification}` : ""]
+        .filter(Boolean)
+        .join(" / ");
+
+      resultsBox.innerHTML = `
+        <div style="padding: 1.1rem; border-radius: var(--radius-sm); background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35); line-height: 1.8;">
+          <div style="font-weight: 800; font-size: 1.02rem; color: #047857; margin-bottom: 0.5rem;">✅ عضويتكِ معتمدة في الحوزة</div>
+          <div>الاسم المسجل: <strong>${escapeHtml(record.student_name)}</strong></div>
+          <div style="margin: 0.45rem 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <span>الرقم الحوزوي:</span>
+            <span style="display: inline-block; background: var(--primary-color); color: #fff; font-weight: 800; font-size: 1.05rem; padding: 0.2rem 0.75rem; border-radius: 999px; letter-spacing: 0.5px;">${escapeHtml(hawzaNum)}</span>
+            ${hawzaNum !== "—" ? `<button type="button" id="btn-lookup-copy-hawza" class="btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.78rem;">نسخ الرقم</button>` : ""}
+          </div>
+          ${placement ? `<div>المرحلة والشعبة: <strong>${escapeHtml(placement)}</strong></div>` : ""}
+          ${hawzaNum !== "—" ? `
+            <button type="button" id="btn-lookup-fill-login" class="btn-primary" style="width: 100%; margin-top: 0.85rem; font-weight: 700;">
+              تعبئة بيانات تسجيل الدخول والانتقال للبوابة
+            </button>
+          ` : ""}
+        </div>
+      `;
+
+      document.getElementById("btn-lookup-copy-hawza")?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(hawzaNum);
+          this.showToast("تم نسخ الرقم الحوزوي بنجاح ✅", "success");
+        } catch {
+          this.showToast(`رقمكِ الحوزوي هو: ${hawzaNum}`, "info");
+        }
+      });
+
+      document.getElementById("btn-lookup-fill-login")?.addEventListener("click", () => {
+        const vName = document.getElementById("student-verify-name");
+        const vId = document.getElementById("student-verify-id");
+        if (vName) vName.value = record.student_name || rawName;
+        if (vId) vId.value = hawzaNum;
+        this.showStudentCard("student-verify-card");
+        this.showToast("تم تعبئة اسمكِ ورقمكِ الحوزوي — اضغطي «تسجيل الدخول للطلبة» للدخول.", "success");
+      });
+    } catch (err) {
+      resultsBox.innerHTML = `
+        <div style="padding: 0.9rem; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.3); color: #991b1b;">
+          ${escapeHtml(err.message || String(err))}
+        </div>
+      `;
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "بحث واستعلام عن بياناتي";
+      }
     }
   }
 
