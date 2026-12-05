@@ -74,6 +74,35 @@ window.SupabaseStudentRepository = class SupabaseStudentRepository extends windo
     return existing ? (existing.status || "approved") : "none";
   }
 
+  // استعلام آمن للطالبة عن رقمها الحوزوي وحالة طلبها (يتطلب تطابق الاسم + رقم الواتساب معاً عبر دالة سيرفر محمية)
+  async lookupStudentSelf(name, phone) {
+    const supabase = this.requireClient();
+    const cleanName = String(name ?? "").trim().replace(/\s+/g, " ");
+    const cleanPhone = window.Grading
+      ? window.Grading.normalizePhone(phone)
+      : String(phone ?? "").replace(/\D/g, "");
+
+    const normWords = (window.Grading ? window.Grading.normalizeArabic(cleanName) : cleanName)
+      .split(" ")
+      .filter(Boolean);
+    if (normWords.length < 2) {
+      throw new Error("يرجى كتابة الاسم الثنائي أو الثلاثي على الأقل كما تم التسجيل به.");
+    }
+    if (cleanPhone.length < 8) {
+      throw new Error("يرجى إدخال رقم الواتساب الصحيح المسجل (8 أرقام على الأقل).");
+    }
+
+    const { data, error } = await supabase.rpc("rpc_student_self_lookup", {
+      p_name: cleanName,
+      p_phone: cleanPhone,
+    });
+    if (error) {
+      throw new Error("تعذر إتمام الاستعلام حالياً: " + error.message);
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    return row && row.student_name ? row : null;
+  }
+
   async verifyStudentFull(name, stage, section, studentId) {
     const student = await this.getStudentByMemberNumber(studentId);
     if (!student) return null; // الطالب غير موجود أصلاً بهذا الرقم
