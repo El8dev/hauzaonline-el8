@@ -591,3 +591,11 @@ ormalizeArabic and Latin digit conversion across exam list and results.
 - **Verification**:
   - Vitest suite passed (20/20 unit tests across 2 test files).
   - Vite production build succeeded (`dist/` generated cleanly).
+
+---
+
+### Date: 2026-12-07 (Student UX simplification, admin-only registration, admin search fix)
+- **Search fix**: `isStudentApproved()` (status NULL/''/approved) added in `src/studentSearch.js` and used across admin lists to match server `_resolve_student`; search checks both `member_number` and `hawza_number`; registry keyed by `stud.id` (`lookupKey`); `fetchAllSupabaseRows` no longer stops on server max_rows < pageSize.
+- **Login**: single card (name + code + login), helper buttons: terms, lookup, app install. Public registration removed; form moved to admin Students tab (`createStudentByAdmin`, auto-approved, optional hawza number).
+- **Post-login**: vertical menu (attendance / exams / lectures) with `showStudentPortalSection()`; attendance shows big signed/not-signed state; exams split completed/not completed, no scores. Lectures + upload flow untouched.
+- **Verification**: 56/56 vitest, vite build OK. Not manually tested in browser against live Supabase.

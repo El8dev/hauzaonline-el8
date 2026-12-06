@@ -1,6 +1,31 @@
 import { normalizeArabic, toLatinDigits, normalizePhone } from "./grading.js";
 
 /**
+ * Matches the server-side _resolve_student() approval rule:
+ * legacy/imported students with NULL or empty status can log in and must also appear in admin lists.
+ */
+export function isStudentApproved(student) {
+  if (!student) return false;
+  const status = String(student.status ?? "").trim().toLowerCase();
+  return status === "" || status === "approved";
+}
+
+function extractHawzaIds(student) {
+  const candidates = [student?.member_number, student?.hawza_number];
+  const ids = [];
+  for (const raw of candidates) {
+    if (raw === null || raw === undefined) continue;
+    const str = String(raw).trim();
+    if (!str || str === "غير محدد" || str === "-") continue;
+    const digits = toLatinDigits(str).replace(/\D/g, "");
+    if (digits && !ids.includes(digits)) {
+      ids.push(digits);
+    }
+  }
+  return ids;
+}
+
+/**
  * Computes a relevance score (> 0 if matched, 0 if not matched) for searching a student record.
  * Guarantees that exact Hawza number matches (especially short numbers <= 50 such as 6, 14, 30, 49)
  * always rank first instead of being buried behind hundreds of phone-number substring matches.
@@ -14,11 +39,8 @@ export function scoreStudentSearchMatch(student, rawQuery, extraText = "") {
   const digits = latin.replace(/\D/g, "");
   const isPureNumber = Boolean(digits) && /^[#+\d\s\-()]+$/.test(latin);
 
-  const rawHawza = student?.member_number ?? student?.hawza_number ?? "";
-  const hawzaStr =
-    rawHawza !== null && rawHawza !== undefined && String(rawHawza).trim() !== "غير محدد"
-      ? toLatinDigits(String(rawHawza)).replace(/\D/g, "")
-      : "";
+  const hawzaIds = extractHawzaIds(student);
+  const hawzaPool = hawzaIds.join(" ");
 
   const rawPhone = String(student?.student_phone ?? student?.phone ?? "").trim();
   const normPhone = normalizePhone(rawPhone);
@@ -32,10 +54,10 @@ export function scoreStudentSearchMatch(student, rawQuery, extraText = "") {
   );
 
   if (isPureNumber) {
-    if (hawzaStr && hawzaStr === digits) return 100;
+    if (hawzaIds.some((id) => id === digits)) return 100;
     if (normPhone && (normPhone === digits || rawPhone === digits)) return 92;
-    if (hawzaStr && hawzaStr.startsWith(digits)) return 72;
-    if (hawzaStr && hawzaStr.includes(digits)) return 52;
+    if (hawzaIds.some((id) => id.startsWith(digits))) return 72;
+    if (hawzaIds.some((id) => id.includes(digits))) return 52;
     if (
       (normPhone && normPhone.includes(digits)) ||
       (rawPhone && rawPhone.includes(digits))
@@ -59,10 +81,10 @@ export function scoreStudentSearchMatch(student, rawQuery, extraText = "") {
   }
   if (textPool.includes(query)) return 45;
 
-  const poolWithIds = `${textPool} ${hawzaStr} ${normPhone}`.trim();
+  const poolWithIds = `${textPool} ${hawzaPool} ${normPhone}`.trim();
   const latinTokens = toLatinDigits(query).split(" ").filter(Boolean);
   if (latinTokens.length > 1 && latinTokens.every((t) => poolWithIds.includes(t))) {
-    const exactHawzaToken = hawzaStr && latinTokens.includes(hawzaStr);
+    const exactHawzaToken = hawzaIds.some((id) => latinTokens.includes(id));
     return exactHawzaToken ? 90 : 40;
   }
 

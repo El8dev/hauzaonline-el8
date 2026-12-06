@@ -49,19 +49,26 @@ window.getSupabaseClient = function getSupabaseClient() {
   return null;
 }
 
-// جلب جميع الصفوف عبر التصفّح (Pagination) لتجاوز حد Supabase الافتراضي البالغ 1000 صف لكل طلب
+// جلب جميع الصفوف عبر التصفّح (Pagination) لتجاوز حد Supabase الافتراضي (حتى لو كان max_rows أقل من 1000)
 window.fetchAllSupabaseRows = async function fetchAllSupabaseRows(makeQuery, pageSize = 1000) {
   const all = [];
   let from = 0;
+  let effectivePageSize = pageSize;
   const maxPages = 100;
   for (let page = 0; page < maxPages; page++) {
-    const to = from + pageSize - 1;
+    const to = from + effectivePageSize - 1;
     const { data, error } = await makeQuery(from, to);
     if (error) throw error;
     const batch = Array.isArray(data) ? data : [];
+    if (batch.length === 0) break;
     all.push(...batch);
-    if (batch.length < pageSize) break;
-    from += pageSize;
+    if (page === 0 && batch.length < effectivePageSize && batch.length >= 100 && batch.length % 50 === 0) {
+      effectivePageSize = batch.length;
+      from += batch.length;
+      continue;
+    }
+    if (batch.length < effectivePageSize) break;
+    from += batch.length;
   }
   return all;
 };

@@ -4814,3 +4814,25 @@ body.dark-theme .lecture-picker-btn-file {
 }
 
 
+
+/* ===== Simplified student portal ===== */
+.student-simple-login-card{max-width:460px;margin-inline:auto}
+.student-login-helpers{display:flex;flex-direction:column;gap:.5rem;margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--border-color)}
+.student-helper-btn{display:flex;align-items:center;justify-content:center;gap:.5rem;padding:.65rem;border-radius:10px;border:1px solid var(--border-color);background:var(--bg-hover);color:var(--text-main);font-weight:700;font-size:.92rem;cursor:pointer}
+.student-welcome-bar{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
+.student-placement-pill{background:var(--primary-light);color:var(--primary-color);padding:.3rem .8rem;border-radius:20px;font-size:.8rem;font-weight:700}
+.student-vertical-menu{display:flex;flex-direction:column;gap:.9rem}
+.student-menu-card{display:flex;align-items:center;gap:1rem;width:100%;padding:1.25rem 1rem;border-radius:14px;border:1px solid var(--border-color);border-right:6px solid var(--primary-color);background:var(--card-bg);color:var(--text-main);cursor:pointer;text-align:right;font-family:inherit}
+.student-menu-card-attendance{border-right-color:#10b981}
+.student-menu-card-lectures{border-right-color:#d97706}
+.student-menu-card-icon{font-size:2rem}
+.student-menu-card-body{flex:1}
+.student-menu-card-title{font-size:1.2rem;font-weight:800}
+.student-menu-card-sub{font-size:.82rem;color:var(--text-muted);margin-top:.2rem}
+.student-menu-status-pill{padding:.35rem .8rem;border-radius:20px;background:var(--bg-hover);font-size:.8rem;font-weight:800;white-space:nowrap}
+.student-menu-status-pill.pill-ok{background:#d1fae5;color:#065f46}
+.student-menu-status-pill.pill-warn{background:#fef3c7;color:#92400e}
+.student-section-topbar{display:flex;align-items:center;gap:.75rem;margin-bottom:1rem;flex-wrap:wrap}
+.student-attendance-big{display:block!important;text-align:center;padding:1.75rem 1rem}
+.student-attendance-big[style*="display: none"]{display:none!important}
+.student-att-big-icon{font-size:3.2rem;line-height:1;margin-bottom:.5rem}

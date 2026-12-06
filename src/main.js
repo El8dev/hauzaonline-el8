@@ -32,7 +32,7 @@ import {
   getLecturesCompletionStats,
   findLastInProgressLecture,
 } from "./lectureProgress.js";
-import { filterAndRankStudents, scoreStudentSearchMatch } from "./studentSearch.js";
+import { filterAndRankStudents, scoreStudentSearchMatch, isStudentApproved } from "./studentSearch.js";
 
 import "../src_old/domain/entities/Exam.js";
 import "../src_old/domain/entities/Question.js";
@@ -1164,7 +1164,7 @@ class AppViewManager {
     }
 
     if (this.currentOnboardStep === 4) {
-      nextBtn.innerHTML = "البدء بالتسجيل ";
+      nextBtn.innerHTML = "العودة لتسجيل الدخول";
     } else {
       nextBtn.innerHTML = "التالي ";
     }
@@ -1211,9 +1211,10 @@ class AppViewManager {
   }
 
   showStudentCard(cardId, updateHash = true) {
+    // نموذج التسجيل أصبح من اختصاص الأساتذة فقط
+    const safeCardId = cardId === "student-request-card" ? "student-verify-card" : cardId;
     const cards = [
       "student-onboarding-card",
-      "student-request-card",
       "student-verify-card",
       "student-lookup-card",
       "student-exams-list-card",
@@ -1221,43 +1222,13 @@ class AppViewManager {
     cards.forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
-        el.style.display = id === cardId ? "block" : "none";
+        el.style.display = id === safeCardId ? "block" : "none";
       }
     });
 
-    // تحديث أزرار تبويب بوابة الطلاب
-    const portalTabs = document.getElementById("student-portal-tabs");
-    if (portalTabs) {
-      if (cardId === "student-exams-list-card") {
-        portalTabs.style.display = "none";
-      } else {
-        portalTabs.style.display = "flex";
-        const loginBtn = document.getElementById("tab-student-login-btn");
-        const registerBtn = document.getElementById("tab-student-register-btn");
-        const searchBtn = document.getElementById("tab-student-search-btn");
-        
-        const updateBtnStyle = (btn, isActive) => {
-          if (!btn) return;
-          if (isActive) {
-            btn.classList.add("active");
-            btn.style.background = "var(--primary-color)";
-            btn.style.color = "white";
-          } else {
-            btn.classList.remove("active");
-            btn.style.background = "transparent";
-            btn.style.color = "var(--text-main)";
-          }
-        };
-
-        updateBtnStyle(loginBtn, cardId === "student-verify-card");
-        updateBtnStyle(registerBtn, cardId === "student-onboarding-card" || cardId === "student-request-card");
-        updateBtnStyle(searchBtn, cardId === "student-lookup-card");
-      }
-    }
-
     if (updateHash) {
       const currentView = "view-student-entry";
-      const newHash = `#${currentView}:${cardId}`;
+      const newHash = `#${currentView}:${safeCardId}`;
       if (window.location.hash !== newHash) {
         if (window.history && window.history.pushState) {
           window.history.pushState(null, "", newHash);
@@ -1267,6 +1238,31 @@ class AppViewManager {
       }
     }
     this.updateMobileNavActiveState();
+  }
+
+  showStudentPortalSection(section = "menu") {
+    this._activeStudentSection = section;
+    const menuEl = document.getElementById("student-vertical-menu");
+    const attEl = document.getElementById("student-portal-attendance-section");
+    const examsEl = document.getElementById("student-portal-exams-section");
+    const lecturesEl = document.getElementById("student-portal-lectures-section");
+    const logoutBtn = document.getElementById("student-logout-from-exams");
+
+    if (section !== "lectures") {
+      this._pauseAllLectureAudios();
+    }
+
+    if (menuEl) menuEl.style.display = section === "menu" ? "flex" : "none";
+    if (attEl) attEl.style.display = section === "attendance" ? "block" : "none";
+    if (examsEl) examsEl.style.display = section === "exams" ? "block" : "none";
+    if (lecturesEl) lecturesEl.style.display = section === "lectures" ? "block" : "none";
+    if (logoutBtn) logoutBtn.style.display = section === "menu" ? "block" : "none";
+
+    if (section === "attendance") {
+      this.renderStudentAttendanceBox().catch((err) => console.warn("Attendance refresh failed:", err));
+    } else if (section === "lectures") {
+      this.loadStudentLectures();
+    }
   }
 
   handleHashChange() {
@@ -1407,22 +1403,12 @@ class AppViewManager {
             if (loggedIn) {
               this.switchView("view-student-entry");
               this.showStudentCard("student-exams-list-card");
-              setTimeout(() => {
-                const attendanceContainer = document.getElementById(
-                  "student-attendance-container"
-                );
-                if (attendanceContainer) {
-                  attendanceContainer.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start",
-                  });
-                }
-              }, 150);
+              this.showStudentPortalSection("attendance");
             } else {
               this.switchView("view-student-entry");
               this.showStudentCard("student-verify-card");
               this.showToast(
-                "يرجى إدخال اسمك ورقمك الحوزوي للوصول إلى الحضور",
+                "يرجى إدخال الاسم الثلاثي والرمز للوصول إلى الحضور",
                 "info",
                 3500
               );
@@ -1431,11 +1417,12 @@ class AppViewManager {
             if (loggedIn) {
               this.switchView("view-student-entry");
               this.showStudentCard("student-exams-list-card");
+              this.showStudentPortalSection("exams");
             } else {
               this.switchView("view-student-entry");
               this.showStudentCard("student-verify-card");
               this.showToast(
-                "يرجى إدخال اسمك ورقمك الحوزوي لعرض امتحاناتك",
+                "يرجى إدخال الاسم الثلاثي والرمز لعرض الامتحانات",
                 "info",
                 3500
               );
@@ -1444,11 +1431,7 @@ class AppViewManager {
             if (loggedIn) {
               this.switchView("view-student-entry");
               this.showStudentCard("student-exams-list-card");
-              this.showToast(
-                `أهلاً بكِ الطالبة: ${this.currentStudent.studentName}`,
-                "info",
-                3500
-              );
+              this.showStudentPortalSection("menu");
             } else {
               this.switchView("view-student-entry");
               this.showStudentCard("student-verify-card");
@@ -1801,15 +1784,15 @@ class AppViewManager {
         this.showStudentCard("student-verify-card");
       });
 
-    // Onboarding logic
+    // Onboarding / Terms logic
     document
       .getElementById("onboard-next-btn")
-      .addEventListener("click", () => {
+      ?.addEventListener("click", () => {
         if (this.currentOnboardStep < 4) {
           this.currentOnboardStep++;
           this.updateOnboardSteps();
         } else {
-          this.showStudentCard("student-request-card");
+          this.showStudentCard("student-verify-card");
         }
       });
 
@@ -2131,32 +2114,16 @@ class AppViewManager {
         document.getElementById("tab-exams-btn").click();
       });
 
-    // Student Membership views toggle
+    // Student Login Helper Buttons (Terms & Self-Lookup)
     document
-      .getElementById("go-to-register-membership-btn")
-      .addEventListener("click", (e) => {
+      .getElementById("btn-open-student-terms")
+      ?.addEventListener("click", (e) => {
         e.preventDefault();
         this.showStudentCard("student-onboarding-card");
         this.currentOnboardStep = 1;
         this.updateOnboardSteps();
       });
 
-    document
-      .getElementById("go-to-verify-membership-btn")
-      .addEventListener("click", (e) => {
-        e.preventDefault();
-        this.showStudentCard("student-verify-card");
-      });
-
-    // تبويبات بوابة الطلاب السريعة
-    document.getElementById("tab-student-login-btn")?.addEventListener("click", () => {
-      this.showStudentCard("student-verify-card");
-    });
-    document.getElementById("tab-student-register-btn")?.addEventListener("click", () => {
-      this.showStudentCard("student-onboarding-card");
-      this.currentOnboardStep = 1;
-      this.updateOnboardSteps();
-    });
     const openStudentLookup = (e) => {
       if (e) e.preventDefault();
       this.showStudentCard("student-lookup-card");
@@ -2166,20 +2133,36 @@ class AppViewManager {
       }
       document.getElementById("student-lookup-name")?.focus();
     };
-    document.getElementById("tab-student-search-btn")?.addEventListener("click", openStudentLookup);
     document.getElementById("go-to-student-search-btn")?.addEventListener("click", openStudentLookup);
     document.getElementById("lookup-back-to-verify-btn")?.addEventListener("click", () => {
       this.showStudentCard("student-verify-card");
-    });
-    document.getElementById("lookup-go-to-register-btn")?.addEventListener("click", () => {
-      this.showStudentCard("student-onboarding-card");
-      this.currentOnboardStep = 1;
-      this.updateOnboardSteps();
     });
     document.getElementById("student-lookup-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       await this.handleStudentSelfLookup();
     });
+
+    // Admin Exclusive: Toggle New Student Registration Form
+    const toggleAdminRegBtn = document.getElementById("btn-toggle-admin-register-form");
+    const adminRegWrapper = document.getElementById("admin-register-form-wrapper");
+    if (toggleAdminRegBtn && adminRegWrapper) {
+      toggleAdminRegBtn.addEventListener("click", () => {
+        const isOpen = adminRegWrapper.style.display === "block";
+        adminRegWrapper.style.display = isOpen ? "none" : "block";
+        toggleAdminRegBtn.textContent = isOpen ? "فتح نموذج التسجيل" : "إخفاء النموذج";
+      });
+    }
+
+    const adminRegStageSelect = document.getElementById("req-admin-stage");
+    const adminRegSecSelect = document.getElementById("req-admin-section");
+    if (adminRegStageSelect && adminRegSecSelect) {
+      adminRegStageSelect.addEventListener("change", () => {
+        const secs = this.getSectionsForStage(adminRegStageSelect.value) || [];
+        adminRegSecSelect.innerHTML = secs.length
+          ? secs.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")
+          : `<option value="">غير محدد</option>`;
+      });
+    }
 
     // تهيئة بحث وتصفية امتحانات الطالبة
     this.setupStudentExamSearch();
@@ -2216,10 +2199,10 @@ class AppViewManager {
       });
     }
 
-    // Student Request Submission
+    // Teacher/Admin Exclusive Student Registration Submission
     document
       .getElementById("student-request-form")
-      .addEventListener("submit", async (e) => {
+      ?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const firstName = document
           .getElementById("req-student-first-name")
@@ -2258,30 +2241,51 @@ class AppViewManager {
         const hawzaDesc = document
           .getElementById("req-hawza-desc")
           .value.trim();
+        const adminStage = document.getElementById("req-admin-stage")?.value || "";
+        const adminSection = document.getElementById("req-admin-section")?.value || "";
+        const adminHawzaNum = document.getElementById("req-admin-hawza-number")?.value.trim() || "";
 
-        if (this._registering) return; // منع الإرسال المزدوج
+        if (this._registering) return;
         this._registering = true;
         this.showLoading();
         try {
-          await this.submitMembershipUseCase.execute({
-            studentName: name,
-            surname: surname,
-            birthdate: birthdate,
-            province: province,
-            studentPhone: phone,
-            socialStatus: socialStatus,
-            academicStudy: academicStudy,
-            academicDept: academicDept,
-            hawzaStudy: hawzaStudy,
-            hawzaDesc: hawzaDesc,
-            telegramUser: telegramUser,
+          const cleanName = window.Grading.cleanPersonName(name);
+          const cleanSurname = window.Grading.cleanPersonName(surname);
+          const cleanPhone = window.Grading.normalizePhone(phone);
+          const studyType =
+            academicDept && ["بكالوريوس", "ماجستير", "دكتوراه"].includes(academicStudy)
+              ? `${academicStudy} - ${academicDept}`
+              : academicStudy;
+          const hawzaInfo =
+            hawzaStudy === "نعم" && hawzaDesc ? `نعم - ${hawzaDesc}` : hawzaStudy;
+
+          const created = await this.studentRepository.createStudentByAdmin({
+            student_name: cleanName || name,
+            surname: cleanSurname || surname,
+            student_phone: cleanPhone || phone,
+            city: province,
+            province,
+            social_status: socialStatus,
+            is_student: hawzaInfo,
+            study_type: studyType,
+            hawza_study: hawzaInfo,
+            qualification: adminSection,
+            birthdate,
+            stage: adminStage,
+            telegram_user: telegramUser,
+            hawzaNumber: adminHawzaNum,
           });
+
           this.hideLoading();
-          alert(
-            " تم تقديم طلبك التحاقك بنجاح! يرجى الانتظار حتى تقوم الإدارة بقبول الطلب وتزويدك بالرقم الحوزوي.",
+          const assignedNum = created?.member_number || created?.hawza_number || "";
+          this.showToast(
+            `تم تسجيل واعتماد الطالبة بنجاح! الرمز الحوزوي: ${assignedNum}`,
+            "success",
+            6000,
           );
           document.getElementById("student-request-form").reset();
-          this.showStudentCard("student-verify-card");
+          this.invalidateAcademicData();
+          await this.loadStudentsList();
         } catch (error) {
           this.showError(error.message);
         } finally {
@@ -2336,6 +2340,7 @@ class AppViewManager {
           } else {
             await this.loadStudentExamsPortal();
             this.showStudentCard("student-exams-list-card");
+            this.showStudentPortalSection("menu");
           }
           this.hideLoading();
         } catch (error) {
@@ -2659,8 +2664,8 @@ class AppViewManager {
     try {
       const supabase = window.getSupabaseClient();
       const studentsList = await this.studentRepository.listAllStudents();
-      const approvedStudents = studentsList.filter(
-        (s) => s.status === "approved",
+      const approvedStudents = (studentsList || []).filter((s) =>
+        isStudentApproved(s),
       );
 
       if (approvedStudents.length === 0) {
@@ -3064,14 +3069,20 @@ class AppViewManager {
     const timeTag = document.getElementById("student-attendance-time-tag");
 
     const settings = await this.fetchAttendanceSettings(true);
+    const setMenuPill = (text, cls) => {
+      const pill = document.getElementById("student-menu-attendance-pill");
+      if (pill) { pill.textContent = text; pill.className = "student-menu-status-pill " + (cls || ""); }
+    };
     if (!settings || settings.active === false) {
       container.style.display = "none";
+      setMenuPill("غير مفعّل", "");
       return;
     }
     container.style.display = "block";
     [banner, success, closed].forEach((el) => el && (el.style.display = "none"));
 
     const showSigned = (signedAt) => {
+      setMenuPill("✅ مسجّلة اليوم", "pill-ok");
       if (banner) banner.style.display = "none";
       if (closed) closed.style.display = "none";
       if (success) success.style.display = "flex";
@@ -3103,6 +3114,7 @@ class AppViewManager {
       (Array.isArray(settings.selected_days) && settings.selected_days.map(Number).includes(dow));
 
     if (!isWorkDay) {
+      setMenuPill("عطلة", "");
       if (closed) {
         closed.style.display = "flex";
         if (closedIcon) closedIcon.textContent = "";
@@ -3122,6 +3134,7 @@ class AppViewManager {
     const isWithinTime = settings.time_mode === "allday" || (time >= startTime && time <= endTime);
 
     if (!isWithinTime) {
+      setMenuPill("⚠️ غير مسجّلة (مغلق)", "pill-warn");
       if (closed) {
         closed.style.display = "flex";
         if (closedIcon) closedIcon.textContent = "";
@@ -3138,7 +3151,8 @@ class AppViewManager {
       return;
     }
 
-    if (banner) banner.style.display = "flex";
+    setMenuPill("⚠️ غير مسجّلة — سجّلي الآن", "pill-warn");
+    if (banner) banner.style.display = "block";
     const btnReg = document.getElementById("btn-register-attendance");
     if (btnReg) {
       btnReg.disabled = false;
@@ -3526,9 +3540,14 @@ class AppViewManager {
       const data = await this.loadAcademicData();
       const list = data.students.map((s) => ({ ...s }));
       const allStages = (this._cachedStructureSettings && this._cachedStructureSettings.stages) || [];
+      const regStage = document.getElementById("req-admin-stage");
+      if (regStage && regStage.options.length === 0) {
+        regStage.innerHTML = allStages.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+        regStage.dispatchEvent(new Event("change"));
+      }
 
       list.forEach((student) => {
-        if (student.status !== "approved") return;
+        if (!isStudentApproved(student)) return;
         student.results = this.studentResults(student);
         student.avg_score = student.results && student.results.average !== null ? student.results.average : -1;
         student.nextStage = nextStageOf(allStages, student.stage);
@@ -3581,7 +3600,7 @@ class AppViewManager {
       const appContainer = document.getElementById("approved-students-container");
 
       const pending = list.filter((s) => s.status === "pending");
-      const approved = list.filter((s) => s.status === "approved");
+      const approved = list.filter((s) => isStudentApproved(s));
       this.pendingStudents = pending;
 
       const stageOptions = (selected) => {
@@ -4581,14 +4600,14 @@ class AppViewManager {
     const stages = [...((this._cachedStructureSettings && this._cachedStructureSettings.stages) || [])];
     const students = (this.academicCache && this.academicCache.students) || [];
     students.forEach((s) => {
-      if (s.status === "approved" && s.stage && !stages.includes(s.stage)) stages.push(s.stage);
+      if (isStudentApproved(s) && s.stage && !stages.includes(s.stage)) stages.push(s.stage);
     });
     const sections = [];
     const addSection = (sec) => {
       if (sec && !sections.includes(sec)) sections.push(sec);
     };
     stages.forEach((st) => this.getSectionsForStage(st).forEach(addSection));
-    students.forEach((s) => s.status === "approved" && addSection(s.qualification));
+    students.forEach((s) => isStudentApproved(s) && addSection(s.qualification));
 
     const fill = (id, values, allLabel, labelFn) => {
       const sel = document.getElementById(id);
@@ -4892,7 +4911,7 @@ class AppViewManager {
 
     try {
       const data = await this.loadAcademicData();
-      const approvedStudents = data.students.filter((s) => s.status === "approved");
+      const approvedStudents = data.students.filter((s) => isStudentApproved(s));
       this.populateStageSectionFilters("registry-stage-filter", "registry-qual-filter");
 
       if (approvedStudents.length === 0) {
@@ -4944,14 +4963,16 @@ class AppViewManager {
 
         history.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
 
-        const regKey = stud.student_phone || stud.id;
+        const regKey = stud.id || stud.student_phone;
         registry[regKey] = {
           id: stud.id,
+          lookupKey: regKey,
           raw: stud,
           name: stud.student_name,
           surname: stud.surname || "",
           phone: stud.student_phone,
           hawza_number: stud.member_number || stud.hawza_number || "غير محدد",
+          member_number: stud.member_number ?? null,
           city: stud.province || stud.city || "—",
           qualification: stud.qualification || "",
           birthdate: stud.birthdate || "—",
@@ -5012,7 +5033,7 @@ class AppViewManager {
           student.telegram && student.telegram !== "—"
             ? `<span class="compact-pill" title="تليجرام"> ${escapeHtml(student.telegram)}</span>`
             : "";
-        const lookupKey = student.phone || student.id;
+        const lookupKey = student.lookupKey || student.id || student.phone;
 
         return `
           <div class="compact-student-card" style="border-right: 4px solid ${avatarColor};">
@@ -5434,7 +5455,7 @@ class AppViewManager {
   // أزرار المراحل في نافذة الشهادة: إصدار شهادة نفس الطالبة لمرحلة أخرى (بدرجاتها الحقيقية فقط)
   switchCertStagePreview(stageName) {
     if (!this.currentCertStudent) return;
-    if (this.openCertificateModal(this.currentCertStudent.phone, stageName)) {
+    if (this.openCertificateModal(this.currentCertStudent.lookupKey || this.currentCertStudent.id || this.currentCertStudent.phone, stageName)) {
       this.showToast(` شهادة ${stageName}`, "info", 2000);
     }
   }
@@ -7803,6 +7824,10 @@ class AppViewManager {
   }
 
   initStudentLectures() {
+    document.getElementById("btn-student-menu-attendance")?.addEventListener("click", () => this.showStudentPortalSection("attendance"));
+    document.getElementById("btn-student-menu-exams")?.addEventListener("click", () => this.showStudentPortalSection("exams"));
+    document.getElementById("btn-student-menu-lectures")?.addEventListener("click", () => this.showStudentPortalSection("lectures"));
+    document.querySelectorAll("[data-back-student-menu]").forEach((b) => b.addEventListener("click", () => this.showStudentPortalSection("menu")));
     const btnExams = document.getElementById("btn-subtab-exams");
     const btnLectures = document.getElementById("btn-subtab-lectures");
     const examsSection = document.getElementById("student-portal-exams-section");

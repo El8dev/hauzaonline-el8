@@ -238,6 +238,99 @@ window.SupabaseStudentRepository = class SupabaseStudentRepository extends windo
     }
   }
 
+  async createStudentByAdmin({
+    student_name,
+    surname,
+    student_phone,
+    city,
+    province,
+    social_status,
+    is_student,
+    study_type,
+    hawza_study,
+    qualification,
+    birthdate,
+    stage,
+    telegram_user,
+    hawzaNumber,
+  }) {
+    const supabase = this.requireClient();
+
+    const manual = hawzaNumber !== null && hawzaNumber !== undefined && String(hawzaNumber).trim() !== "";
+    let manualNumber = null;
+    if (manual) {
+      manualNumber = Number(window.Grading.toLatinDigits(String(hawzaNumber).trim()));
+      if (!Number.isInteger(manualNumber) || manualNumber <= 0 || manualNumber > 2147483647) {
+        throw new Error("الرقم الحوزوي يجب أن يكون رقماً صحيحاً موجباً.");
+      }
+    }
+
+    const baseData = {
+      student_name,
+      surname: surname || "",
+      student_phone,
+      status: "approved",
+      city: city || "",
+      province: province || "",
+      social_status: social_status || "",
+      is_student: is_student || "",
+      study_type: study_type || "",
+      hawza_study: hawza_study || "",
+      qualification: qualification || "",
+      birthdate: birthdate || "",
+      stage: stage || "",
+      telegram_user: telegram_user || "",
+    };
+
+    for (let numAttempt = 0; numAttempt < 6; numAttempt++) {
+      const finalHawzaNumber = manual ? manualNumber : Math.floor(10000 + Math.random() * 90000);
+      const attemptData = {
+        ...baseData,
+        member_number: finalHawzaNumber,
+        hawza_number: finalHawzaNumber,
+      };
+
+      let inserted = null;
+      let retryNumber = false;
+
+      for (let colAttempt = 0; colAttempt < 15; colAttempt++) {
+        const { data, error } = await supabase.from("students").insert(attemptData).select().single();
+        if (!error) {
+          inserted = data || attemptData;
+          break;
+        }
+        const errorMsg = error.message || error.details || "";
+        const match = errorMsg.match(/Could not find the '([^']+)' column/i);
+        if (
+          match && match[1] &&
+          Object.prototype.hasOwnProperty.call(attemptData, match[1]) &&
+          !["student_name", "student_phone", "status"].includes(match[1])
+        ) {
+          delete attemptData[match[1]];
+          delete baseData[match[1]];
+          continue;
+        }
+        const isDuplicate = error.code === "23505" || /duplicate key|unique/i.test(errorMsg);
+        if (isDuplicate) {
+          if (/student_phone|phone/i.test(errorMsg)) {
+            throw new Error("رقم الهاتف هذا مسجل مسبقاً لطالبة أخرى.");
+          }
+          if (manual) {
+            throw new Error(`الرقم الحوزوي ${manualNumber} مستخدم لطالبة أخرى. اختر رقماً آخر أو اتركه فارغاً للتوليد التلقائي.`);
+          }
+          retryNumber = true;
+          break;
+        }
+        throw new Error("فشل تسجيل الطالبة: " + errorMsg);
+      }
+
+      if (inserted) return inserted;
+      if (!retryNumber) break;
+    }
+
+    throw new Error("تعذر توليد رقم حوزوي فريد، يرجى المحاولة مجدداً.");
+  }
+
   async approveStudent(id, stage, section, hawzaNumber) {
     const supabase = this.requireClient();
 

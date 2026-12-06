@@ -143,7 +143,7 @@
  <div class="role-card" id="role-student-card" style="border-top: 5px solid #10b981;">
  
  <div class="role-title" style="color: #10b981;">بوابة الطلاب</div>
- <div class="role-desc">تقديم طلب انتساب جديد، وإدخال الرقم الحوزوي المعتمد لحل الامتحانات المخصصة لك مباشرة.
+ <div class="role-desc">تسجيل الدخول بالاسم الثلاثي والرقم الحوزوي لتسجيل الحضور، وحل الامتحانات، والاستماع للمحاضرات.
  </div>
  </div>
  </div>
@@ -162,42 +162,15 @@
  <h1 id="entry-exam-title" style="margin: 0; font-size: clamp(1.1rem, 4vw, 1.8rem); color: var(--primary-color);" class="fluid-h1">حوزة أم البنين
  النسوية الإلكترونية</h1>
  <p id="entry-exam-desc"
- style="margin: 0; margin-top: 0.25rem; font-size: 0.95rem; color: var(--text-muted);" class="fluid-p max-text-width">بوابة الطلاب
- المعتمدين والالتحاق الإلكتروني</p>
+ style="margin: 0; margin-top: 0.25rem; font-size: 0.95rem; color: var(--text-muted);" class="fluid-p max-text-width">بوابة الطالبات
+ الإلكترونية</p>
  </div>
  </div>
  </div>
 
- <!-- App Download Banner -->
- <div class="app-install-banner" id="student-app-install-banner" style="display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(27, 61, 140, 0.04)); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.75rem 1rem; border-radius: var(--radius-sm); margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
- <div style="display: flex; align-items: center; gap: 0.6rem;">
- <span style="font-size: 1.4rem;">📱</span>
- <div>
- <div style="font-weight: 700; font-size: 0.88rem; color: var(--text-main);">تطبيق حوزة أم البنين على هاتفك</div>
- <div style="font-size: 0.78rem; color: var(--text-muted);">ثبّتي التطبيق للوصول المباشر للدروس والاستماع للمحاضرات</div>
- </div>
- </div>
- <button type="button" id="btn-open-app-install-student" class="btn-primary" style="padding: 0.45rem 1rem; font-size: 0.82rem; border-radius: 20px; white-space: nowrap;">
- 📲 تثبيت / تحميل التطبيق
- </button>
- </div>
-
- <!-- Student Portal Navigation Tabs (Quick Switch) -->
- <div id="student-portal-tabs" style="display: flex; gap: 0.45rem; margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.4rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
- <button type="button" class="student-portal-tab-btn active" id="tab-student-login-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: var(--primary-color); color: white; cursor: pointer; transition: all 0.2s;">
- تسجيل الدخول
- </button>
- <button type="button" class="student-portal-tab-btn" id="tab-student-register-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
- تقديم طلب جديد
- </button>
- <button type="button" class="student-portal-tab-btn" id="tab-student-search-btn" style="flex: 1; padding: 0.55rem 0.4rem; font-size: 0.86rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
- البحث والاستعلام
- </button>
- </div>
-
- <!-- Student Onboarding Card -->
+ <!-- Student Onboarding / Terms Card (Opened on demand from Login screen) -->
  <div class="form-card" id="student-onboarding-card" style="display: none;">
- <div class="card-title"> مرحباً بكِ في حوزة أم البنين</div>
+ <div class="card-title">📜 شروط وتعليمات حوزة أم البنين</div>
 
  <!-- Step Indicator -->
  <div class="onboard-indicator-container">
@@ -300,171 +273,52 @@
  <button type="button" id="onboard-next-btn" class="btn-primary" style="flex: 1;">التالي </button>
  </div>
 
- <p style="margin-top: 1.5rem; text-align: center; font-size: 0.9rem; color: var(--text-muted);" class="fluid-p max-text-width">
- لديك عضوية بالفعل وتريدين الدخول؟
- <a href="#" id="go-to-verify-membership-onboard-btn"
- style="color: var(--primary-color); font-weight: 600; text-decoration: none;">دخول الأعضاء المعتمدين</a>
+ <p style="margin-top: 1.25rem; text-align: center; font-size: 0.9rem; color: var(--text-muted);" class="fluid-p max-text-width">
+ <button type="button" id="go-to-verify-membership-onboard-btn" class="btn-secondary" style="padding: 0.5rem 1.25rem; font-size: 0.88rem; font-weight: 700;">
+ ← العودة لتسجيل الدخول
+ </button>
  </p>
  </div>
 
- <!-- Membership Registration Request Card (DEFAULT CARD) -->
- <div class="form-card" id="student-request-card" style="display: none;">
- <div class="card-title"> تقديم طلب التحاق جديد</div>
- <form id="student-request-form">
- <div class="form-group" style="display: flex; gap: 0.5rem;">
- <div style="flex: 1;">
- <label for="req-student-first-name">الاسم</label>
- <input type="text" id="req-student-first-name" class="text-input" placeholder="اسمك" required>
- </div>
- <div style="flex: 1;">
- <label for="req-student-father-name">اسم الأب</label>
- <input type="text" id="req-student-father-name" class="text-input" placeholder="الأب" required>
- </div>
- <div style="flex: 1;">
- <label for="req-student-grand-name">اسم الجد</label>
- <input type="text" id="req-student-grand-name" class="text-input" placeholder="الجد" required>
- </div>
- </div>
- <small class="name-plain-note"> اكتبي الاسم بحروف عربية عادية بدون زخرفة للخط أو تطويل أو رموز أو إيموجي (مثل: زيـــنب ).</small>
- <div class="form-group">
- <label for="req-student-surname">اللقب (العشيرة)</label>
- <input type="text" id="req-student-surname" class="text-input" placeholder="مثال: الموسوي، الجنابي..."
- required>
- </div>
- <div class="form-group">
- <label for="req-student-birth">المواليد (السنة)</label>
- <input type="number" id="req-student-birth" class="text-input" placeholder="مثال: 1995" min="1950"
- max="2020" required>
- </div>
- <div class="form-group">
- <label for="req-student-province">المحافظة</label>
- <select id="req-student-province" class="text-input" required>
- <option value="">اختر المحافظة...</option>
- <option value="بغداد">بغداد</option>
- <option value="البصرة">البصرة</option>
- <option value="نينوى">نينوى</option>
- <option value="أربيل">أربيل</option>
- <option value="النجف">النجف</option>
- <option value="كربلاء">كربلاء</option>
- <option value="كركوك">كركوك</option>
- <option value="الأنبار">الأنبار</option>
- <option value="ديالى">ديالى</option>
- <option value="ذي قار">ذي قار</option>
- <option value="السليمانية">السليمانية</option>
- <option value="صلاح الدين">صلاح الدين</option>
- <option value="القادسية">القادسية (الديوانية)</option>
- <option value="ميسان">ميسان</option>
- <option value="المثنى">المثنى (السماوة)</option>
- <option value="واسط">واسط (الكوت)</option>
- <option value="بابل">بابل (الحلة)</option>
- <option value="دهوك">دهوك</option>
- <option value="حلبجة">حلبجة</option>
- </select>
- </div>
- <div class="form-group">
- <label for="req-student-phone">رقم الواتساب (يجب كتابته باللغة الإنجليزية وأن يكون عليه واتساب)</label>
- <input type="tel" id="req-student-phone" class="text-input" placeholder="07xxxxxxxx" inputmode="tel"
- oninput="this.value = this.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[^0-9]/g, '')" required>
- </div>
- <div class="form-group">
- <label for="req-telegram-user">معرف التليجرام (مطلوب جداً)</label>
- <input type="text" id="req-telegram-user" class="text-input" placeholder="@username" required>
- </div>
- <div class="form-group">
- <label for="req-student-social-status">الحالة الاجتماعية</label>
- <select id="req-student-social-status" class="text-input" required>
- <option value="">اختر الحالة الاجتماعية</option>
- <option value="متزوجة">متزوجة</option>
- <option value="ارملة">ارملة</option>
- <option value="غير متزوجة">غير متزوجة</option>
- <option value="غير ذلك">غير ذلك</option>
- </select>
- </div>
-
- <div class="form-group">
- <label for="req-academic-study">الدراسة الأكاديمية</label>
- <select id="req-academic-study" class="text-input" required>
- <option value="">اختر...</option>
- <option value="لا يوجد">لا يوجد / غير ذلك</option>
- <option value="ابتدائي">ابتدائي</option>
- <option value="متوسط">متوسط</option>
- <option value="اعدادي">اعدادي</option>
- <option value="بكالوريوس">بكالوريوس</option>
- <option value="ماجستير">ماجستير</option>
- <option value="دكتوراه">دكتوراه</option>
- </select>
- </div>
- <div class="form-group" id="req-academic-dept-container" style="display: none;">
- <label for="req-academic-dept">القسم الأكاديمي</label>
- <input type="text" id="req-academic-dept" class="text-input" placeholder="مثال: هندسة حاسوب، طب، تربية...">
- </div>
- <div class="form-group">
- <label for="req-hawza-study">الدراسة الحوزوية</label>
- <select id="req-hawza-study" class="text-input" required>
- <option value="">اختر...</option>
- <option value="نعم">نعم</option>
- <option value="لا">لا</option>
- </select>
- </div>
- <div class="form-group" id="req-hawza-desc-container" style="display: none;">
- <label for="req-hawza-desc">وصف الدراسة الحوزوية</label>
- <input type="text" id="req-hawza-desc" class="text-input"
- placeholder="مثال: اسم الحوزة أو المرحلة التي تم دراستها...">
- </div>
- <button type="submit" class="btn-primary" style="width: 100%;">إرسال طلب الالتحاق للإدارة </button>
- </form>
- <p style="margin-top: 1.5rem; text-align: center; font-size: 0.9rem; color: var(--text-muted);" class="fluid-p max-text-width">
- لديك عضوية بالفعل وتريد الدخول؟
- <a href="#" id="go-to-verify-membership-btn"
- style="color: var(--primary-color); font-weight: 600; text-decoration: none;">دخول الأعضاء المعتمدين</a>
- </p>
- </div>
-
- <!-- Verification Card -->
- <div class="form-card" id="student-verify-card" style="display: none;">
- <div class="card-title">بوابة تسجيل الدخول للطلاب</div>
+ <!-- Simplified Student Login Card -->
+ <div class="form-card student-simple-login-card" id="student-verify-card" style="display: none;">
+ <div class="card-title" style="text-align: center; margin-bottom: 1.25rem;">تسجيل دخول الطالبة</div>
  <form id="student-verify-form">
  <div class="form-group">
- <label for="student-verify-name">الاسم الرباعي الكامل</label>
- <input type="text" id="student-verify-name" class="text-input" placeholder="اسمك مطابقاً للتسجيل" required>
- <small class="name-plain-note"> اكتبي الاسم بحروف عربية عادية بدون زخرفة للخط أو تطويل أو رموز أو إيموجي (مثل: زيـــنب ).</small>
+ <label for="student-verify-name" style="font-weight: 700; font-size: 0.98rem;">الاسم الثلاثي</label>
+ <input type="text" id="student-verify-name" class="text-input" placeholder="مثال: فاطمة علي حسن" autocomplete="name" required>
  </div>
  <div class="form-group">
- <label for="student-verify-id">الرقم الحوزوي</label>
- <input type="text" id="student-verify-id" class="text-input" placeholder="أدخل رقم عضويتك المعتمد" inputmode="numeric" autocomplete="off" required>
+ <label for="student-verify-id" style="font-weight: 700; font-size: 0.98rem;">الرمز (الرقم الحوزوي)</label>
+ <input type="text" id="student-verify-id" class="text-input" placeholder="أدخلي الرمز المعتمد" inputmode="numeric" autocomplete="off" required>
  </div>
- <button type="submit" class="btn-primary" style="width: 100%;">تسجيل الدخول للطلبة</button>
+ <button type="submit" class="btn-primary" style="width: 100%; padding: 0.85rem 1.25rem; font-size: 1.05rem; font-weight: 800; border-radius: 10px;">
+ تسجيل الدخول
+ </button>
  </form>
 
- <div class="registration-callout-separator" aria-hidden="true"></div>
- <a href="#" id="go-to-register-membership-btn" class="registration-callout-card" role="button" aria-label="تقديم طلب التحاق جديد">
- <div class="callout-info">
- <span class="callout-subtext">طالبة جديدة؟ ليست لديكِ عضوية معتمدة؟</span>
- <span class="callout-main-text">قدمي طلب التحاق جديد بالضغط هنا</span>
+ <!-- Simplified Secondary Utility Actions -->
+ <div class="student-login-helpers">
+ <button type="button" id="btn-open-student-terms" class="student-helper-btn">
+ <span>📜</span>
+ <span>قراءة الشروط والتعليمات</span>
+ </button>
+ <button type="button" id="go-to-student-search-btn" class="student-helper-btn">
+ <span>🔍</span>
+ <span>الاستعلام عن الرمز</span>
+ </button>
+ <button type="button" id="btn-open-app-install-student" class="student-helper-btn student-helper-btn-app">
+ <span>📲</span>
+ <span>تثبيت / تحميل التطبيق</span>
+ </button>
  </div>
- <span class="callout-tap-icon" aria-hidden="true">
- <svg width="42" height="42" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
- <path d="M 25 26 H 11 A 5 5 0 0 1 6 21 V 11 A 5 5 0 0 1 11 6 H 53 A 5 5 0 0 1 58 11 V 21 A 5 5 0 0 1 53 26 H 39"/>
- <path d="M 26.5 52 L 17.2 39.7 A 3 3 0 0 1 21.5 35.5 L 28.5 41 V 24.5 A 3.5 3.5 0 0 1 35.5 24.5 V 34 A 2.75 2.75 0 0 1 41 34 V 36.5 A 2.75 2.75 0 0 1 46.5 36.5 V 39 A 2.75 2.75 0 0 1 52 39 V 44.5 Q 52 49.5 47.5 52 Z"/>
- <line x1="35.5" y1="34" x2="35.5" y2="38.5"/>
- <line x1="41" y1="36.5" x2="41" y2="40.5"/>
- <line x1="46.5" y1="39" x2="46.5" y2="42.5"/>
- <rect x="26.5" y="52" width="21" height="6.5" rx="1"/>
- </svg>
- </span>
- </a>
-
- <p style="margin-top: 1.15rem; text-align: center; font-size: 0.86rem; color: var(--text-muted);" class="fluid-p max-text-width">
- نسيتِ رقمكِ الحوزوي أو تريدين متابعة حالة طلبكِ؟
- <a href="#" id="go-to-student-search-btn" style="color: var(--primary-color); font-weight: 700; text-decoration: none;">استعلام آمن عن العضوية</a>
- </p>
  </div>
 
  <!-- Secure Student Self-Lookup Card -->
  <div class="form-card" id="student-lookup-card" style="display: none;">
- <div class="card-title">🔍 الاستعلام عن الرقم الحوزوي وحالة التسجيل</div>
+ <div class="card-title">🔍 الاستعلام عن الرمز (الرقم الحوزوي)</div>
  <p class="fluid-p max-text-width text-muted" style="font-size: 0.9rem; margin-top: -0.35rem; margin-bottom: 1rem;">
- أدخلي اسمكِ الكامل ورقم الواتساب الذي سجّلتِ به لمعرفة رقمكِ الحوزوي، مرحلتكِ الدراسية، أو حالة اعتماد طلبكِ.
+ أدخلي اسمكِ الكامل ورقم الواتساب المسجّل لمعرفة رمزكِ الحوزوي ومرحلتكِ الدراسية.
  </p>
  <div style="margin-bottom: 1.1rem; padding: 0.65rem 0.85rem; background: rgba(27, 61, 140, 0.06); border-right: 4px solid var(--primary-color); border-radius: 6px; font-size: 0.82rem; color: var(--text-muted);">
  🔒 لحماية خصوصية الطالبات، يتطلب الاستعلام تطابق <strong>الاسم ورقم الواتساب معاً</strong>، وتظهر بياناتكِ فقط.
@@ -472,11 +326,11 @@
 
  <form id="student-lookup-form" style="margin-bottom: 1.25rem;">
  <div class="form-group">
- <label for="student-lookup-name">الاسم الكامل المسجل</label>
+ <label for="student-lookup-name">الاسم الثلاثي المسجّل</label>
  <input type="text" id="student-lookup-name" class="text-input" placeholder="مثال: فاطمة علي حسن" required>
  </div>
  <div class="form-group">
- <label for="student-lookup-phone">رقم الواتساب المسجل</label>
+ <label for="student-lookup-phone">رقم الواتساب المسجّل</label>
  <input type="tel" id="student-lookup-phone" class="text-input" placeholder="07xxxxxxxxx" inputmode="tel"
  oninput="this.value = this.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/[^0-9+]/g, '')" required>
  </div>
@@ -487,113 +341,137 @@
 
  <div id="student-lookup-results-container"></div>
 
- <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
- <button type="button" class="btn-secondary" id="lookup-back-to-verify-btn" style="padding: 0.45rem 1rem; font-size: 0.85rem;">
- العودة لتسجيل الدخول
- </button>
- <button type="button" class="btn-secondary" id="lookup-go-to-register-btn" style="padding: 0.45rem 1rem; font-size: 0.85rem;">
- تقديم طلب التحاق جديد
+ <div style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border-color); display: flex; justify-content: center;">
+ <button type="button" class="btn-secondary" id="lookup-back-to-verify-btn" style="padding: 0.55rem 1.4rem; font-size: 0.9rem; font-weight: 700;">
+ ← العودة لتسجيل الدخول
  </button>
  </div>
  </div>
 
-  <!-- Student Exams List Card -->
+ <!-- Post-Login Student Portal Card (Simplified Vertical Menu) -->
  <div class="form-card" id="student-exams-list-card" style="display: none;">
- <div class="card-title"> الامتحانات المتاحة لك</div>
- <p style="font-size: 0.95rem; color: var(--text-muted); margin-bottom: 1.5rem;" class="fluid-p max-text-width">
- مرحباً بكِ، <strong id="student-list-name" style="color: var(--primary-color);"></strong>. يمكنكِ أدناه البدء
- بالامتحانات المخصصة لمرحلتكِ أو الاطلاع على نتائجكِ.
- </p>
- <p style="font-size: 0.85rem; color: var(--text-muted); margin: -1rem 0 1.5rem;"> <span id="student-list-placement"></span></p>
+ <div class="student-welcome-bar">
+ <div>
+ <div style="font-size: 0.82rem; color: var(--text-muted);">أهلاً بكِ</div>
+ <strong id="student-list-name" style="color: var(--primary-color); font-size: 1.15rem;"></strong>
+ </div>
+ <span id="student-list-placement" class="student-placement-pill"></span>
+ </div>
 
- <!-- Student Portal Navigation Subtabs: Exams vs Lectures -->
- <div class="student-portal-subnav" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.35rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
- <button type="button" class="student-subtab-btn active" id="btn-subtab-exams" style="flex: 1; padding: 0.6rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: var(--primary-color); color: white; cursor: pointer; transition: all 0.2s;">
- 📚 الامتحانات والاختبارات
+ <!-- Vertical Main Menu (Default after login) -->
+ <div id="student-vertical-menu" class="student-vertical-menu">
+ <button type="button" id="btn-student-menu-attendance" class="student-menu-card student-menu-card-attendance">
+ <div class="student-menu-card-icon">✅</div>
+ <div class="student-menu-card-body">
+ <div class="student-menu-card-title">تسجيل الحضور</div>
+ <div class="student-menu-card-sub" id="student-menu-attendance-sub">اضغطي لمعرفة حالة حضوركِ اليوم أو تسجيله</div>
+ </div>
+ <span class="student-menu-status-pill" id="student-menu-attendance-pill">جاري التحقق...</span>
  </button>
- <button type="button" class="student-subtab-btn" id="btn-subtab-lectures" style="flex: 1; padding: 0.6rem 0.5rem; font-size: 0.88rem; font-weight: 700; border-radius: 6px; border: none; background: transparent; color: var(--text-main); cursor: pointer; transition: all 0.2s;">
- 🎙️ المحاضرات والدروس الصوتية
+
+ <button type="button" id="btn-student-menu-exams" class="student-menu-card student-menu-card-exams">
+ <div class="student-menu-card-icon">📝</div>
+ <div class="student-menu-card-body">
+ <div class="student-menu-card-title">الامتحانات</div>
+ <div class="student-menu-card-sub" id="student-menu-exams-sub">عرض الامتحانات غير المنجزة والمنجزة</div>
+ </div>
+ <span class="student-menu-status-pill" id="student-menu-exams-pill">الامتحانات</span>
+ </button>
+
+ <button type="button" id="btn-student-menu-lectures" class="student-menu-card student-menu-card-lectures">
+ <div class="student-menu-card-icon">🎙️</div>
+ <div class="student-menu-card-body">
+ <div class="student-menu-card-title">المحاضرات والدروس الصوتية</div>
+ <div class="student-menu-card-sub">الاستماع لدروس ومحاضرات مرحلتكِ الدراسية</div>
+ </div>
+ <span class="student-menu-status-pill">المحاضرات</span>
  </button>
  </div>
 
- <div id="student-portal-exams-section">
+ <!-- Section 1: Dedicated Attendance Section -->
+ <div id="student-portal-attendance-section" style="display: none;">
+ <div class="student-section-topbar">
+ <button type="button" class="btn-secondary student-back-menu-btn" data-back-student-menu>← رجوع للقائمة</button>
+ <h3 style="margin: 0; color: var(--primary-color); font-size: 1.05rem;">تسجيل الحضور اليومي</h3>
+ </div>
+
+ <!-- Student Daily Attendance Card -->
+ <div id="student-attendance-container" style="margin-bottom: 1rem;">
+ <!-- Active / Open window and NOT signed yet -->
+ <div id="student-attendance-banner" class="student-attendance-box active-time student-attendance-big" style="display: none;">
+ <div class="student-att-big-icon">⚠️</div>
+ <h4 style="margin: 0; color: #b45309; font-size: 1.25rem; font-weight: 800;">لم تسجّلي حضوركِ لهذا اليوم بعد</h4>
+ <p id="student-attendance-open-desc" style="margin: 0.4rem 0 1rem 0; font-size: 0.92rem; color: #92400e;">باب تسجيل الحضور مفتوح الآن — اضغطي الزر أدناه لتثبيت حضوركِ اليوم.</p>
+ <button id="btn-register-attendance" class="btn-primary attendance-sign-btn" style="width: 100%; max-width: 320px; font-size: 1.08rem; padding: 0.9rem 1.5rem; border-radius: 12px; font-weight: 800;">
+ تسجيل حضوري لليوم
+ </button>
+ </div>
+
+ <!-- Signed Successfully Today -->
+ <div id="student-attendance-success" class="student-attendance-box signed-today student-attendance-big" style="display: none;">
+ <div class="student-att-big-icon">✅</div>
+ <h4 style="margin: 0; color: #047857; font-size: 1.25rem; font-weight: 800;">تم تسجيل حضوركِ لهذا اليوم بنجاح</h4>
+ <p id="student-attendance-time-tag" style="margin: 0.4rem 0 0.75rem 0; font-size: 0.95rem; color: #065f46;">شكراً لالتزامكِ وحرصكِ الأكاديمي المبارك</p>
+ <span style="background: #10b981; color: white; padding: 0.5rem 1.5rem; border-radius: 24px; font-weight: 800; font-size: 0.95rem;">حاضرة اليوم ✓</span>
+ </div>
+
+ <!-- Closed window info (Outside hours, Off-day, or Disabled) -->
+ <div id="student-attendance-closed" class="student-attendance-box closed-time student-attendance-big" style="display: none;">
+ <div id="student-attendance-closed-icon" class="student-att-big-icon">⏰</div>
+ <h4 id="student-attendance-closed-title" style="margin: 0; color: var(--text-main); font-size: 1.15rem; font-weight: 800;">لم تسجّلي حضوركِ اليوم — باب الحضور مغلق حالياً</h4>
+ <p id="student-attendance-closed-desc" style="margin: 0.4rem 0 0.75rem 0; font-size: 0.9rem; color: var(--text-muted);">يفتح باب الحضور يومياً من الساعة <strong>8:00 مساءً</strong> حتى <strong>12:00 منتصف الليل</strong></p>
+ <span id="student-attendance-closed-badge" style="background: rgba(100, 116, 139, 0.15); color: var(--text-muted); padding: 0.45rem 1.25rem; border-radius: 20px; font-weight: 700; font-size: 0.88rem;">مغلق حالياً</span>
+ </div>
+ </div>
+ </div>
+
+ <!-- Section 2: Dedicated Exams Section -->
+ <div id="student-portal-exams-section" style="display: none;">
+ <div class="student-section-topbar">
+ <button type="button" class="btn-secondary student-back-menu-btn" data-back-student-menu>← رجوع للقائمة</button>
+ <h3 style="margin: 0; color: var(--primary-color); font-size: 1.05rem;">الامتحانات</h3>
+ </div>
 
  <!-- Student Exam Search & Realtime Filter -->
- <div class="student-exam-search-box" style="margin-bottom: 1.25rem; background: var(--bg-hover); padding: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+ <div class="student-exam-search-box" style="margin-bottom: 1.15rem; background: var(--bg-hover); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
  <div style="display: flex; gap: 0.5rem; align-items: center; position: relative;">
  <input type="text" id="student-exam-search-input" class="form-control"
- placeholder="ابحثي عن اسم المادة أو عنوان الامتحان..."
+ placeholder="ابحثي عن اسم المادة أو الامتحان..."
  style="width: 100%; box-sizing: border-box; padding: 0.55rem 0.85rem; font-size: 0.88rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main);">
  <button type="button" id="clear-exam-search-btn" class="btn-secondary" style="display: none; padding: 0.45rem 0.8rem; font-size: 0.8rem; white-space: nowrap;">
  مسح
  </button>
  </div>
  <div class="exam-filter-pills" style="display: flex; gap: 0.45rem; margin-top: 0.65rem; flex-wrap: wrap;">
- <button type="button" class="exam-tab-btn active" data-filter="all" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--primary-color); color: white; cursor: pointer; font-weight: 600;">
- جميع الامتحانات
+ <button type="button" class="exam-tab-btn active" data-filter="all" style="padding: 0.35rem 0.85rem; font-size: 0.82rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--primary-color); color: white; cursor: pointer; font-weight: 700;">
+ الكل
  </button>
- <button type="button" class="exam-tab-btn" data-filter="active" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); cursor: pointer; font-weight: 600;">
- المتاحة حالياً
+ <button type="button" class="exam-tab-btn" data-filter="active" style="padding: 0.35rem 0.85rem; font-size: 0.82rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); cursor: pointer; font-weight: 700;">
+ غير المنجزة
  </button>
- <button type="button" class="exam-tab-btn" data-filter="completed" style="padding: 0.3rem 0.75rem; font-size: 0.8rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); cursor: pointer; font-weight: 600;">
+ <button type="button" class="exam-tab-btn" data-filter="completed" style="padding: 0.35rem 0.85rem; font-size: 0.82rem; border-radius: 20px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); cursor: pointer; font-weight: 700;">
  المنجزة
  </button>
  </div>
  </div>
 
- <!-- Student Daily Attendance Card -->
- <div id="student-attendance-container" style="margin-bottom: 1.5rem;">
- <!-- Active / Open window (8:00 PM - 12:00 AM) and NOT signed yet -->
- <div id="student-attendance-banner" class="student-attendance-box active-time" style="display: none;">
- <div style="display: flex; align-items: center; gap: 1rem;">
- <div style="font-size: 2.2rem; line-height: 1;"></div>
- <div>
- <h4 style="margin: 0; color: #b45309; font-size: 1.15rem; font-weight: 800;">تسجيل الحضور اليومي متاح الآن</h4>
- <p style="margin: 0.25rem 0 0 0; font-size: 0.85rem; color: #92400e;">فترة تسجيل الحضور: يومياً من الساعة <strong>8:00 مساءً</strong> حتى <strong>12:00 منتصف الليل</strong></p>
- </div>
- </div>
- <button id="btn-register-attendance" class="btn-primary attendance-sign-btn" style="font-size: 1rem; padding: 0.7rem 2rem; border-radius: 50px; font-weight: 800; white-space: nowrap;">
- تسجيل حضوري لليوم
- </button>
- </div>
-
- <!-- Signed Successfully Today -->
- <div id="student-attendance-success" class="student-attendance-box signed-today" style="display: none;">
- <div style="display: flex; align-items: center; gap: 1rem;">
- <div style="font-size: 2.2rem; line-height: 1;"></div>
- <div>
- <h4 style="margin: 0; color: #047857; font-size: 1.15rem; font-weight: 800;">تم تسجيل حضوركِ لهذا اليوم بنجاح </h4>
- <p id="student-attendance-time-tag" style="margin: 0.25rem 0 0 0; font-size: 0.85rem; color: #065f46;">شكراً لالتزامكِ وحرصكِ الأكاديمي المبارك</p>
- </div>
- </div>
- <span style="background: #10b981; color: white; padding: 0.45rem 1.25rem; border-radius: 20px; font-weight: bold; font-size: 0.9rem;">حاضرة اليوم</span>
- </div>
-
- <!-- Closed window info (Outside 8:00 PM - 12:00 AM or Off-day) -->
- <div id="student-attendance-closed" class="student-attendance-box closed-time" style="display: none;">
- <div style="display: flex; align-items: center; gap: 1rem;">
- <div id="student-attendance-closed-icon" style="font-size: 2.2rem; line-height: 1;"></div>
- <div>
- <h4 id="student-attendance-closed-title" style="margin: 0; color: var(--text-main); font-size: 1.05rem; font-weight: 700;">موعد تسجيل الحضور اليومي</h4>
- <p id="student-attendance-closed-desc" style="margin: 0.25rem 0 0 0; font-size: 0.85rem; color: var(--text-muted);">يفتح باب الحضور يومياً من الساعة <strong>8:00 مساءً</strong> حتى <strong>12:00 منتصف الليل</strong></p>
- </div>
- </div>
- <span id="student-attendance-closed-badge" style="background: rgba(100, 116, 139, 0.15); color: var(--text-muted); padding: 0.4rem 1.1rem; border-radius: 20px; font-weight: 600; font-size: 0.85rem;">مغلق حالياً</span>
- </div>
- </div>
-
- <div id="student-exams-list-container" style="display: flex; flex-direction: column; gap: 1rem;">
+ <h4 style="margin: 0 0 0.75rem; color: var(--primary-color); font-size: 0.98rem;">الامتحانات غير المنجزة</h4>
+ <div id="student-exams-list-container" style="display: flex; flex-direction: column; gap: 0.85rem;">
  <!-- Renders dynamically -->
  </div>
 
- <h3 style="margin-top: 2rem; margin-bottom: 1rem; color: var(--primary-color);">الامتحانات المنجزة </h3>
- <div id="completed-exams-list-container" style="display: flex; flex-direction: column; gap: 1rem;">
+ <h4 style="margin-top: 1.75rem; margin-bottom: 0.75rem; color: #047857; font-size: 0.98rem;">الامتحانات المنجزة</h4>
+ <div id="completed-exams-list-container" style="display: flex; flex-direction: column; gap: 0.85rem;">
  <!-- Renders dynamically -->
  </div>
  </div> <!-- /student-portal-exams-section -->
 
- <!-- Student Lectures Section (Strictly Enrolled Stage) -->
+ <!-- Section 3: Student Lectures Section (Strictly Enrolled Stage - Preserved) -->
  <div id="student-portal-lectures-section" style="display: none;">
+ <div class="student-section-topbar">
+ <button type="button" class="btn-secondary student-back-menu-btn" data-back-student-menu>← رجوع للقائمة</button>
+ <h3 style="margin: 0; color: var(--primary-color); font-size: 1.05rem;">المحاضرات والدروس الصوتية</h3>
+ </div>
  <div style="background: linear-gradient(135deg, rgba(27, 61, 140, 0.06), var(--card-bg)); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.25rem;">
  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
  <div>
@@ -617,7 +495,7 @@
  </div>
 
  <button type="button" id="student-logout-from-exams" class="btn-danger"
- style="width: 100%; margin-top: 1.5rem;">تسجيل الخروج من بوابة الامتحانات </button>
+ style="width: 100%; margin-top: 1.5rem;">تسجيل الخروج</button>
  </div>
  </div>
 
@@ -877,6 +755,136 @@
 
  <!-- Tab 3: Students & Requests -->
  <div id="tab-students-content" style="display: none;">
+
+ <!-- Teacher/Admin Exclusive: Register New Student -->
+ <div class="form-card" id="admin-register-student-card" style="margin-bottom: 1.5rem; border-right: 4px solid #10b981;">
+ <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+ <div class="card-title" style="margin: 0;">➕ تسجيل طالبة جديدة (من اختصاص الأساتذة والمشرفين)</div>
+ <button type="button" id="btn-toggle-admin-register-form" class="btn-primary" style="padding: 0.45rem 1rem; font-size: 0.88rem; font-weight: 700;">
+ فتح نموذج التسجيل
+ </button>
+ </div>
+ <div id="admin-register-form-wrapper" style="display: none; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+ <form id="student-request-form">
+ <div class="form-group" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+ <div style="flex: 1; min-width: 140px;">
+ <label for="req-student-first-name">الاسم</label>
+ <input type="text" id="req-student-first-name" class="text-input" placeholder="اسم الطالبة" required>
+ </div>
+ <div style="flex: 1; min-width: 140px;">
+ <label for="req-student-father-name">اسم الأب</label>
+ <input type="text" id="req-student-father-name" class="text-input" placeholder="الأب" required>
+ </div>
+ <div style="flex: 1; min-width: 140px;">
+ <label for="req-student-grand-name">اسم الجد</label>
+ <input type="text" id="req-student-grand-name" class="text-input" placeholder="الجد" required>
+ </div>
+ </div>
+ <small class="name-plain-note">اكتب الاسم بحروف عربية عادية بدون زخرفة للخط أو تطويل أو رموز أو إيموجي.</small>
+ <div class="form-group">
+ <label for="req-student-surname">اللقب (العشيرة)</label>
+ <input type="text" id="req-student-surname" class="text-input" placeholder="مثال: الموسوي، الجنابي..." required>
+ </div>
+ <div class="form-group">
+ <label for="req-student-birth">المواليد (السنة)</label>
+ <input type="number" id="req-student-birth" class="text-input" placeholder="مثال: 1995" min="1950" max="2020" required>
+ </div>
+ <div class="form-group">
+ <label for="req-student-province">المحافظة</label>
+ <select id="req-student-province" class="text-input" required>
+ <option value="">اختر المحافظة...</option>
+ <option value="بغداد">بغداد</option>
+ <option value="البصرة">البصرة</option>
+ <option value="نينوى">نينوى</option>
+ <option value="أربيل">أربيل</option>
+ <option value="النجف">النجف</option>
+ <option value="كربلاء">كربلاء</option>
+ <option value="كركوك">كركوك</option>
+ <option value="الأنبار">الأنبار</option>
+ <option value="ديالى">ديالى</option>
+ <option value="ذي قار">ذي قار</option>
+ <option value="السليمانية">السليمانية</option>
+ <option value="صلاح الدين">صلاح الدين</option>
+ <option value="القادسية">القادسية (الديوانية)</option>
+ <option value="ميسان">ميسان</option>
+ <option value="المثنى">المثنى (السماوة)</option>
+ <option value="واسط">واسط (الكوت)</option>
+ <option value="بابل">بابل (الحلة)</option>
+ <option value="دهوك">دهوك</option>
+ <option value="حلبجة">حلبجة</option>
+ </select>
+ </div>
+ <div class="form-group">
+ <label for="req-student-phone">رقم الواتساب (بالأرقام الإنجليزية)</label>
+ <input type="tel" id="req-student-phone" class="text-input" placeholder="07xxxxxxxx" inputmode="tel"
+ oninput="this.value = this.value.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[^0-9]/g, '')" required>
+ </div>
+ <div class="form-group">
+ <label for="req-telegram-user">معرف التليجرام</label>
+ <input type="text" id="req-telegram-user" class="text-input" placeholder="@username" required>
+ </div>
+ <div class="form-group">
+ <label for="req-student-social-status">الحالة الاجتماعية</label>
+ <select id="req-student-social-status" class="text-input" required>
+ <option value="">اختر الحالة الاجتماعية</option>
+ <option value="متزوجة">متزوجة</option>
+ <option value="ارملة">ارملة</option>
+ <option value="غير متزوجة">غير متزوجة</option>
+ <option value="غير ذلك">غير ذلك</option>
+ </select>
+ </div>
+ <div class="form-group">
+ <label for="req-academic-study">الدراسة الأكاديمية</label>
+ <select id="req-academic-study" class="text-input" required>
+ <option value="">اختر...</option>
+ <option value="لا يوجد">لا يوجد / غير ذلك</option>
+ <option value="ابتدائي">ابتدائي</option>
+ <option value="متوسط">متوسط</option>
+ <option value="اعدادي">اعدادي</option>
+ <option value="بكالوريوس">بكالوريوس</option>
+ <option value="ماجستير">ماجستير</option>
+ <option value="دكتوراه">دكتوراه</option>
+ </select>
+ </div>
+ <div class="form-group" id="req-academic-dept-container" style="display: none;">
+ <label for="req-academic-dept">القسم الأكاديمي</label>
+ <input type="text" id="req-academic-dept" class="text-input" placeholder="مثال: هندسة حاسوب، طب، تربية...">
+ </div>
+ <div class="form-group">
+ <label for="req-hawza-study">الدراسة الحوزوية</label>
+ <select id="req-hawza-study" class="text-input" required>
+ <option value="">اختر...</option>
+ <option value="نعم">نعم</option>
+ <option value="لا">لا</option>
+ </select>
+ </div>
+ <div class="form-group" id="req-hawza-desc-container" style="display: none;">
+ <label for="req-hawza-desc">وصف الدراسة الحوزوية</label>
+ <input type="text" id="req-hawza-desc" class="text-input" placeholder="مثال: اسم الحوزة أو المرحلة التي تم دراستها...">
+ </div>
+
+ <!-- Admin Direct Placement & Approval Options -->
+ <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; background: var(--bg-hover); padding: 0.9rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-bottom: 1rem;">
+ <div class="form-group" style="margin: 0;">
+ <label for="req-admin-stage">المرحلة الدراسية</label>
+ <select id="req-admin-stage" class="text-input"></select>
+ </div>
+ <div class="form-group" style="margin: 0;">
+ <label for="req-admin-section">الشعبة</label>
+ <select id="req-admin-section" class="text-input"></select>
+ </div>
+ <div class="form-group" style="margin: 0;">
+ <label for="req-admin-hawza-number">الرقم الحوزوي (اختياري)</label>
+ <input type="text" id="req-admin-hawza-number" class="text-input" inputmode="numeric" placeholder="اتركه فارغاً للتوليد التلقائي">
+ </div>
+ </div>
+
+ <button type="submit" class="btn-primary" style="width: 100%; font-weight: 800; padding: 0.75rem;">
+ تسجيل واعتماد الطالبة مباشرة
+ </button>
+ </form>
+ </div>
+ </div>
 
  <div
  style="margin-bottom: 1.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap; background: var(--bg-hover); padding: 0.75rem; border-radius: var(--radius-sm); align-items: center;">
