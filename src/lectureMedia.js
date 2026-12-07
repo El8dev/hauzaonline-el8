@@ -339,7 +339,7 @@ export function validateLectureFile(file, kind, options = {}) {
   if (kind === "audio") {
     const isExplicitlyNonAudio =
       hasExplicitMime &&
-      ((baseMime.startsWith("video/") && baseMime !== "video/webm") ||
+      ((baseMime.startsWith("video/") && baseMime !== "video/webm" && !ALLOWED_AUDIO_EXTENSIONS.has(ext)) ||
         baseMime.startsWith("image/") ||
         baseMime.startsWith("text/") ||
         baseMime === "application/pdf" ||
@@ -348,7 +348,7 @@ export function validateLectureFile(file, kind, options = {}) {
     const isValidAudio =
       !isExplicitlyNonAudio &&
       (ALLOWED_AUDIO_MIME_TYPES.has(baseMime) ||
-        ((!hasExplicitMime || baseMime.startsWith("audio/") || baseMime === "application/ogg") &&
+        ((!hasExplicitMime || baseMime.startsWith("audio/") || baseMime.startsWith("video/") || baseMime === "application/ogg") &&
           ALLOWED_AUDIO_EXTENSIONS.has(ext)));
 
     if (!isValidAudio) {

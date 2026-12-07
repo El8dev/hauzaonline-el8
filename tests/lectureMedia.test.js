@@ -87,11 +87,14 @@ describe("validateLectureFile", () => {
   it("rejects audio files over 50 MB, empty files, or non-audio files", () => {
     const audio55 = { name: "huge.mp3", size: 55 * 1024 * 1024, type: "audio/mpeg" };
     const empty = { name: "empty.mp3", size: 0, type: "audio/mpeg" };
-    const video = { name: "clip.mp4", size: 10 * 1024 * 1024, type: "video/mp4" };
+    const video = { name: "clip.mov", size: 10 * 1024 * 1024, type: "video/quicktime" };
     const odg = { name: "تجريبية.odg", size: 1024 * 50, type: "application/vnd.oasis.opendocument.graphics" };
     expect(validateLectureFile(audio55, "audio").valid).toBe(false);
     expect(validateLectureFile(empty, "audio").valid).toBe(false);
     expect(validateLectureFile(video, "audio").valid).toBe(false);
+    // Phone voice notes are often tagged video/mp4 or video/3gpp: accept by audio extension
+    expect(validateLectureFile({ name: "note.m4a", size: 1024, type: "video/mp4" }, "audio").valid).toBe(true);
+    expect(validateLectureFile({ name: "note.3gp", size: 1024, type: "video/3gpp" }, "audio").valid).toBe(true);
     expect(validateLectureFile(odg, "audio").valid).toBe(false);
   });
 });
