@@ -18,10 +18,15 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('upload-keystore.jks')
-            storePassword 'REMOVED'
-            keyAlias 'upload'
-            keyPassword 'REMOVED'
+            def ksProps = new Properties()
+            def ksFile = rootProject.file('keystore.properties')
+            if (ksFile.exists()) {
+                ksFile.withInputStream { ksProps.load(it) }
+                storeFile file(ksProps['storeFile'])
+                storePassword 'REMOVED'
+                keyAlias ksProps['keyAlias']
+                keyPassword 'REMOVED'
+            }
         }
     }
     buildTypes {
