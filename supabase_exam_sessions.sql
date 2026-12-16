@@ -91,3 +91,32 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.rpc_reset_exam_session(UUID, TEXT) TO authenticated;
+
+
+-- Admin-only RPC to list exam sessions (to see students who entered but haven't submitted)
+CREATE OR REPLACE FUNCTION public.rpc_get_exam_sessions(
+  p_exam_id UUID
+)
+RETURNS TABLE (
+  student_number TEXT,
+  student_name TEXT,
+  started_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.role() <> 'authenticated' THEN
+    RAISE EXCEPTION 'Unauthorized: admin login required';
+  END IF;
+
+  RETURN QUERY
+  SELECT es.student_number, es.student_name, es.started_at
+  FROM public.exam_sessions es
+  WHERE es.exam_id = p_exam_id
+  ORDER BY es.started_at DESC;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.rpc_get_exam_sessions(UUID) TO authenticated;

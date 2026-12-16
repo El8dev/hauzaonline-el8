@@ -4345,6 +4345,15 @@ class AppViewManager {
     this.hideLoading();
     this.stopExamTimer();
     this.examInProgress = exam.id;
+    if (!this._examBeforeUnload) {
+      this._examBeforeUnload = (e) => {
+        if (this.examInProgress) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      };
+      window.addEventListener("beforeunload", this._examBeforeUnload);
+    }
     this.switchView("view-exam-taker");
 
     const defaultMotto =
@@ -4544,6 +4553,10 @@ class AppViewManager {
     this.hideLoading();
     this.stopExamTimer();
     this.examInProgress = null;
+    if (this._examBeforeUnload) {
+      window.removeEventListener("beforeunload", this._examBeforeUnload);
+      this._examBeforeUnload = null;
+    }
     try {
       localStorage.removeItem(this.examAnswersKey(examId));
     } catch (e) {
@@ -4788,6 +4801,39 @@ class AppViewManager {
       `;
     }
 
+    // جلب الجلسات المفتوحة (طالبات دخلن الامتحان ولم يُسلّمن بعد)
+    let unsubmittedSessions = [];
+    if (window.supabaseClient) {
+      try {
+        const { data: sessData } = await window.supabaseClient.rpc("rpc_get_exam_sessions", { p_exam_id: exam.id });
+        const submittedKeys = new Set(
+          (submissions || []).flatMap((s) => [
+            String(s.studentPhone || "").trim(),
+            String(s.studentName || "").trim(),
+          ]).filter(Boolean)
+        );
+        unsubmittedSessions = (sessData || []).filter(
+          (sess) => !submittedKeys.has(String(sess.student_number || "").trim()) && !submittedKeys.has(String(sess.student_name || "").trim())
+        );
+      } catch (e) {
+        console.warn("Could not load exam sessions:", e);
+      }
+    }
+
+    const unsubmittedHtml = unsubmittedSessions.length > 0 ? `
+      <div style="margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-hover);">
+        <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem;">طالبات دخلن الامتحان ولم يُسلّمن (${unsubmittedSessions.length})</h4>
+        <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+          ${unsubmittedSessions.map((sess) => `
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; background: var(--card-bg, #fff); border-radius: 6px;">
+              <span><strong>${escapeHtml(sess.student_name || sess.student_number)}</strong> <small class="text-muted">(${escapeHtml(sess.student_number)})</small></span>
+              <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(sess.student_number)}, ${jsArg(sess.student_name || sess.student_number)})" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">إعادة فتح</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    ` : "";
+
     container.innerHTML = `
       <table class="results-table">
         <thead>
@@ -4804,6 +4850,7 @@ class AppViewManager {
           ${rows}
         </tbody>
       </table>
+      ${unsubmittedHtml}
     `;
   }
 
