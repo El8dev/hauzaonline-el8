@@ -3437,6 +3437,7 @@ class AppViewManager {
               <div class="button-bar" style="flex-wrap: wrap;">
                 <button onclick="window.copyToClipboard(${jsArg(shareUrl)})" class="btn-secondary" style="font-size: 0.85rem;"> نسخ الرابط</button>
                 <button data-exam-results="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;"> عرض النتائج</button>
+                <button data-exam-reset="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="السماح لطالبة بإعادة دخول الامتحان"> إعادة فتح</button>
                 <button data-exam-delete="${escapeHtml(exam.id)}" class="btn-danger" style="font-size: 0.85rem; padding: 0.4rem 0.8rem; margin-inline-start: auto;"> حذف</button>
               </div>
             </div>
@@ -3447,6 +3448,26 @@ class AppViewManager {
     const byId = new Map(filtered.map((e) => [e.id, e]));
     container.querySelectorAll("[data-exam-results]").forEach((btn) => {
       btn.addEventListener("click", () => this.creatorController.loadExamResults(btn.dataset.examResults));
+    });
+    container.querySelectorAll("[data-exam-reset]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const examId = btn.dataset.examReset;
+        const studentNumber = window.prompt("أدخل رقم الطالبة لإعادة فتح الامتحان لها (أو اتركه فارغاً لإعادة الفتح لجميع الطالبات):");
+        if (studentNumber === null) return;
+        try {
+          this.showLoading();
+          const { data, error } = await window.supabaseClient.rpc("rpc_reset_exam_session", {
+            p_exam_id: examId,
+            p_student_number: studentNumber.trim() || null,
+          });
+          if (error) throw error;
+          this.showSuccess(`تمت إعادة فتح الامتحان (تم مسح ${data?.deleted ?? 0} جلسة).`);
+        } catch (err) {
+          this.showError("فشل إعادة فتح الامتحان: " + err.message);
+        } finally {
+          this.hideLoading();
+        }
+      });
     });
     container.querySelectorAll("[data-exam-delete]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4740,8 +4761,9 @@ class AppViewManager {
               <td style="font-weight: bold; color: var(--primary-color); white-space: nowrap; min-width: 90px;">${formatScore(sub.score)} / ${formatScore(totalPoints)}</td>
               ${answersCells}
               <td style="font-size: 0.8rem; color: var(--text-muted); min-width: 120px;">${escapeHtml(dateStr)}</td>
-              <td class="no-print" style="white-space: nowrap; min-width: 150px;">
-                <button onclick="window.openExamDetails(${jsArg(exam.id)}, ${jsArg(sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-primary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.5rem;">مراجعة الورقة</button>
+              <td class="no-print" style="white-space: nowrap; min-width: 210px;">
+                <button onclick="window.openExamDetails(${jsArg(exam.id)}, ${jsArg(sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-primary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;">مراجعة الورقة</button>
+                <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(student?.memberNumber || sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-secondary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;" title="السماح للطالبة بإعادة دخول الامتحان">إعادة فتح</button>
                 <button onclick="window.app.creatorController.deleteExamResult(${jsArg(sub.id)}, ${jsArg(exam.id)})" class="btn-danger" style="padding: 0.3rem 0.5rem; font-size: 0.8rem;">حذف</button>
               </td>
             </tr>
@@ -4783,6 +4805,27 @@ class AppViewManager {
         </tbody>
       </table>
     `;
+  }
+
+  async resetStudentExamSession(examId, studentNumber, studentName) {
+    if (!studentNumber) {
+      this.showError("لا يوجد رقم طالبة لإعادة فتح الامتحان.");
+      return;
+    }
+    if (!window.confirm(`هل تريد إعادة فتح الامتحان للطالبة "${studentName || studentNumber}"؟`)) return;
+    try {
+      this.showLoading();
+      const { data, error } = await window.supabaseClient.rpc("rpc_reset_exam_session", {
+        p_exam_id: examId,
+        p_student_number: String(studentNumber).trim(),
+      });
+      if (error) throw error;
+      this.showSuccess(`تمت إعادة فتح الامتحان للطالبة (تم مسح ${data?.deleted ?? 0} جلسة).`);
+    } catch (err) {
+      this.showError("فشل إعادة فتح الامتحان: " + err.message);
+    } finally {
+      this.hideLoading();
+    }
   }
 
   toggleCreatorCustomSubject(val) {

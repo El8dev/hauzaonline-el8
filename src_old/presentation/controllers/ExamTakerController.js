@@ -67,6 +67,23 @@ window.ExamTakerController = class ExamTakerController {
         throw new Error("لا توجد أسئلة متوفرة لهذا الامتحان حالياً.");
       }
 
+      // قفل الجلسة عند الدخول لمنع الخروج والعودة لاحقاً
+      const studentNumber = String(student.memberNumber || student.studentPhone || "").trim();
+      if (studentNumber && window.supabaseClient) {
+        const { data: sessionRes, error: sessionErr } = await window.supabaseClient.rpc("rpc_start_exam_session", {
+          p_exam_id: exam.id,
+          p_student_number: studentNumber,
+          p_student_name: student.loginName || student.studentName || null,
+        });
+        if (sessionErr) {
+          throw new Error("تعذر التحقق من جلسة الامتحان: " + sessionErr.message);
+        }
+        if (sessionRes && sessionRes.allowed === false) {
+          this.view.onExamNotAllowed(exam, "لقد دخلتِ هذا الامتحان مسبقاً ولا يمكن إعادة الدخول بعد الخروج منه.");
+          return;
+        }
+      }
+
       this.view.renderExamTaker({ exam, questions });
     } catch (e) {
       this.view.showError(e.message);
