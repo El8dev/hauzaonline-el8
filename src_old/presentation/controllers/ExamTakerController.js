@@ -69,25 +69,28 @@ window.ExamTakerController = class ExamTakerController {
         throw new Error("لا توجد أسئلة متوفرة لهذا الامتحان حالياً.");
       }
 
-      // قفل الجلسة عند الدخول لمنع الخروج والعودة لاحقاً
+      // تسجيل دخول الجلسة مع السماح باستئناف الامتحان قبل التسليم عند حدوث خروج مفاجئ أو انقطاع بالشبكة
+      let resumedSession = false;
       const studentNumber = String(student.memberNumber || student.studentPhone || "").trim();
       const supabase = window.getSupabaseClient ? window.getSupabaseClient() : null;
       if (studentNumber && supabase) {
-        const { data: sessionRes, error: sessionErr } = await supabase.rpc("rpc_start_exam_session", {
-          p_exam_id: exam.id,
-          p_student_number: studentNumber,
-          p_student_name: student.loginName || student.studentName || null,
-        });
-        if (sessionErr) {
-          throw new Error("تعذر التحقق من جلسة الامتحان: " + sessionErr.message);
-        }
-        if (sessionRes && sessionRes.allowed === false) {
-          this.view.onExamNotAllowed(exam, "لقد دخلتِ هذا الامتحان مسبقاً ولا يمكن إعادة الدخول بعد الخروج منه.");
-          return;
+        try {
+          const { data: sessionRes, error: sessionErr } = await supabase.rpc("rpc_start_exam_session", {
+            p_exam_id: exam.id,
+            p_student_number: studentNumber,
+            p_student_name: student.loginName || student.studentName || null,
+          });
+          if (sessionErr) {
+            console.warn("Could not record exam session (continuing exam):", sessionErr);
+          } else if (sessionRes && sessionRes.resumed) {
+            resumedSession = true;
+          }
+        } catch (sessCatchErr) {
+          console.warn("Exam session tracking skipped:", sessCatchErr);
         }
       }
 
-      this.view.renderExamTaker({ exam, questions });
+      this.view.renderExamTaker({ exam, questions, resumed: resumedSession });
     } catch (e) {
       this.view.showError(e.message);
     } finally {

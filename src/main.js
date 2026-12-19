@@ -246,6 +246,13 @@ class AppViewManager {
             return;
           }
 
+          // 3.5 Guard accidental hardware/gesture back button during active exam
+          if (this.examInProgress) {
+            if (!this.confirmLeaveActiveExam()) {
+              return;
+            }
+          }
+
           // 4. If viewing inside a sub-route/portal, navigate backward in history
           const hash = window.location.hash;
           if (hash && hash !== "#view-role-selection" && hash !== "#" && hash !== "") {
@@ -1170,16 +1177,47 @@ class AppViewManager {
     }
   }
 
+  clearExamSessionState() {
+    this.stopExamTimer();
+    this.examInProgress = null;
+    if (this._examBeforeUnload) {
+      window.removeEventListener("beforeunload", this._examBeforeUnload);
+      this._examBeforeUnload = null;
+    }
+  }
+
+  confirmLeaveActiveExam() {
+    if (!this.examInProgress) return true;
+    const leave = window.confirm(
+      "أنتِ حالياً داخل الامتحان ولم يتم تسليم إجاباتكِ بعد.\nهل تريدين الخروج حقاً؟ (إجاباتكِ محفوظة تلقائياً ويمكنكِ العودة لإكمالها قبل انتهاء الوقت)",
+    );
+    if (leave) {
+      this.clearExamSessionState();
+    }
+    return leave;
+  }
+
   switchView(viewId, updateHash = true) {
     const viewElement = document.getElementById(viewId);
-    if (!viewElement) return;
+    if (!viewElement) return false;
+
+    if (this.examInProgress && viewId !== "view-exam-taker") {
+      if (!this.confirmLeaveActiveExam()) {
+        if (window.location.hash !== "#view-exam-taker" && window.history && window.history.pushState) {
+          window.history.pushState(null, "", "#view-exam-taker");
+        }
+        return false;
+      }
+    }
 
     document.querySelectorAll(".view-container").forEach((view) => {
       view.style.display = "none";
     });
     viewElement.style.display = "block";
-    // أثناء الامتحان نخفي شريط التنقل السفلي على الجوال ونثبّت زر التسليم أسفل الشاشة
-    document.body.classList.toggle("exam-mode", viewId === "view-exam-taker");
+    // أثناء الامتحان نخفي شريط التنقل السفلي وأزرار الهيدر على الجوال ونمنع التحديث بالسحب للأسفل
+    const inExam = viewId === "view-exam-taker";
+    document.body.classList.toggle("exam-mode", inExam);
+    document.documentElement.classList.toggle("exam-mode-active", inExam);
 
     const creatorsBtn = document.getElementById("top-right-creators-btn");
     const globalBackBtn = document.getElementById("global-back-btn");
@@ -1190,7 +1228,7 @@ class AppViewManager {
     }
 
     if (globalBackBtn) {
-      globalBackBtn.style.display = isMainScreen ? "none" : "inline-block";
+      globalBackBtn.style.display = isMainScreen || inExam ? "none" : "inline-flex";
     }
 
     const globalNav = document.getElementById("global-nav");
@@ -1267,6 +1305,16 @@ class AppViewManager {
 
   handleHashChange() {
     const rawHash = window.location.hash.replace("#", "").trim();
+    if (this.examInProgress && rawHash !== "view-exam-taker") {
+      if (!this.confirmLeaveActiveExam()) {
+        if (window.history && window.history.pushState) {
+          window.history.pushState(null, "", "#view-exam-taker");
+        } else {
+          window.location.hash = "view-exam-taker";
+        }
+        return;
+      }
+    }
     if (!rawHash) {
       this.restoreDefaultView(false);
       return;
@@ -1375,6 +1423,9 @@ class AppViewManager {
 
     navItems.forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (this.examInProgress && !this.confirmLeaveActiveExam()) {
+          return;
+        }
         // 1. Admin Tab Navigation
         const adminTabId = btn.dataset.adminTab;
         if (adminTabId) {
@@ -3350,6 +3401,7 @@ class AppViewManager {
 
   onExamNotAllowed(exam, reason) {
     this.hideLoading();
+    this.clearExamSessionState();
     this.switchView("view-exam-message");
     document.getElementById("exam-message-title").textContent = "لا يمكن دخول هذا الامتحان";
     document.getElementById("exam-message-body").textContent = reason;
@@ -3437,6 +3489,7 @@ class AppViewManager {
               <div class="button-bar" style="flex-wrap: wrap;">
                 <button onclick="window.copyToClipboard(${jsArg(shareUrl)})" class="btn-secondary" style="font-size: 0.85rem;"> نسخ الرابط</button>
                 <button data-exam-results="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;"> عرض النتائج</button>
+                <button data-exam-extend="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="تعديل وقت انتهاء الامتحان"> تعديل الوقت</button>
                 <button data-exam-reset="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="السماح لطالبة بإعادة دخول الامتحان"> إعادة فتح</button>
                 <button data-exam-delete="${escapeHtml(exam.id)}" class="btn-danger" style="font-size: 0.85rem; padding: 0.4rem 0.8rem; margin-inline-start: auto;"> حذف</button>
               </div>
@@ -3448,6 +3501,47 @@ class AppViewManager {
     const byId = new Map(filtered.map((e) => [e.id, e]));
     container.querySelectorAll("[data-exam-results]").forEach((btn) => {
       btn.addEventListener("click", () => this.creatorController.loadExamResults(btn.dataset.examResults));
+    });
+    container.querySelectorAll("[data-exam-extend]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const exam = byId.get(btn.dataset.examExtend);
+        if (!exam) return;
+        const input = window.prompt(
+          `أدخل وقت انتهاء الامتحان الجديد بنظام 24 ساعة (مثلاً 01:00 للساعة 1 ليلاً، أو 23:59):`,
+          "01:00",
+        );
+        if (input === null) return;
+        const clean = toLatinDigits(input).trim();
+        const m = clean.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+        if (!m) {
+          this.showError("صيغة الوقت غير صحيحة. يرجى الكتابة مثل 01:00 أو 23:59.");
+          return;
+        }
+        const hours = parseInt(m[1], 10);
+        const minutes = parseInt(m[2], 10);
+        const baseStart = exam.startTime ? new Date(exam.startTime.getTime()) : new Date();
+        const newEnd = new Date(baseStart.getTime());
+        newEnd.setHours(hours, minutes, 0, 0);
+        if (newEnd <= baseStart) {
+          newEnd.setDate(newEnd.getDate() + 1);
+        }
+        try {
+          this.showLoading();
+          const supabase = window.getSupabaseClient();
+          if (!supabase) throw new Error("تعذر الاتصال بقاعدة البيانات.");
+          const { error } = await supabase
+            .from("exams")
+            .update({ end_time: newEnd.toISOString() })
+            .eq("id", exam.id);
+          if (error) throw error;
+          this.showSuccess(`تم تحديث وقت انتهاء الامتحان إلى ${newEnd.toLocaleString("ar")}.`);
+          await this.creatorController.loadMyExams();
+        } catch (err) {
+          this.showError("فشل تحديث وقت الامتحان: " + err.message);
+        } finally {
+          this.hideLoading();
+        }
+      });
     });
     container.querySelectorAll("[data-exam-reset]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -3988,7 +4082,7 @@ class AppViewManager {
     const endTimeInput = document.getElementById("creator-end-time");
     dateInput.value = formatIsoDate(now);
     startTimeInput.value = "20:00";
-    endTimeInput.value = "23:59";
+    endTimeInput.value = "01:00";
 
     if (typeof window.flatpickr !== "undefined") {
       if (!dateInput._flatpickr) {
@@ -4364,9 +4458,9 @@ class AppViewManager {
     }
   }
 
-  renderExamTaker({ exam, questions }) {
+  renderExamTaker({ exam, questions, resumed = false }) {
     this.hideLoading();
-    this.stopExamTimer();
+    this.clearExamSessionState();
     this.examInProgress = exam.id;
     if (!this._examBeforeUnload) {
       this._examBeforeUnload = (e) => {
@@ -4396,13 +4490,27 @@ class AppViewManager {
     totalSpan.textContent = ` | الدرجة الكلية: ${formatScore(totalPoints)}`;
     headerBadge.appendChild(totalSpan);
 
-    // ترتيب عشوائي ثابت لكل محاولة (لا يتغير عند إعادة تحميل الصفحة)
+    // ترتيب عشوائي ثابت لكل محاولة (لا يتغير عند إعادة تحميل الصفحة أو استئناف الامتحان)
     const studentKey = this.currentStudent.id || this.currentStudent.memberNumber || this.currentStudent.studentPhone || "";
     const attemptKey = `mzmz_attempt_${exam.id}_${studentKey}`;
-    let attemptId = sessionStorage.getItem(attemptKey);
+    let attemptId = null;
+    try {
+      attemptId = localStorage.getItem(attemptKey) || sessionStorage.getItem(attemptKey);
+    } catch (e) {
+      attemptId = sessionStorage.getItem(attemptKey);
+    }
     if (!attemptId) {
       attemptId = "attempt_" + Math.random().toString(36).substring(2);
+    }
+    try {
+      localStorage.setItem(attemptKey, attemptId);
+    } catch (e) {
+      /* ignore */
+    }
+    try {
       sessionStorage.setItem(attemptKey, attemptId);
+    } catch (e) {
+      /* ignore */
     }
     const hashString = (str) => {
       let hash = 0;
@@ -4436,6 +4544,11 @@ class AppViewManager {
       saved = JSON.parse(localStorage.getItem(this.examAnswersKey(exam.id)) || "{}") || {};
     } catch (e) {
       saved = {};
+    }
+    if (Object.keys(saved).length > 0) {
+      this.showToast("تمت استعادة إجاباتكِ المحفوظة تلقائياً، يمكنكِ إكمال الامتحان الآن.", "info", 4500);
+    } else if (resumed) {
+      this.showToast("تم استئناف الامتحان بنجاح، يرجى إكمال الإجابات والضغط على تسليم.", "info", 4500);
     }
 
     // استنساخ النموذج أولاً لإزالة أحداث الامتحانات السابقة، ثم العمل على العناصر الجديدة فقط
@@ -4575,14 +4688,15 @@ class AppViewManager {
 
   onExamSubmitted(examId) {
     this.hideLoading();
-    this.stopExamTimer();
-    this.examInProgress = null;
-    if (this._examBeforeUnload) {
-      window.removeEventListener("beforeunload", this._examBeforeUnload);
-      this._examBeforeUnload = null;
-    }
+    this.clearExamSessionState();
     try {
       localStorage.removeItem(this.examAnswersKey(examId));
+      const studentKey = this.currentStudent
+        ? (this.currentStudent.id || this.currentStudent.memberNumber || this.currentStudent.studentPhone || "")
+        : "";
+      const attemptKey = `mzmz_attempt_${examId}_${studentKey}`;
+      localStorage.removeItem(attemptKey);
+      sessionStorage.removeItem(attemptKey);
     } catch (e) {
       /* ignore */
     }
@@ -4597,6 +4711,7 @@ class AppViewManager {
 
   onExamNotStarted(exam) {
     this.hideLoading();
+    this.clearExamSessionState();
     this.switchView("view-exam-message");
     document.getElementById("exam-message-title").textContent =
       "لم يبدأ الامتحان بعد";
@@ -4608,6 +4723,7 @@ class AppViewManager {
 
   onExamEnded(exam) {
     this.hideLoading();
+    this.clearExamSessionState();
     this.switchView("view-exam-message");
     document.getElementById("exam-message-title").textContent =
       "انتهى وقت الامتحان";
@@ -4619,6 +4735,7 @@ class AppViewManager {
 
   onExamNotFound() {
     this.hideLoading();
+    this.clearExamSessionState();
     this.switchView("view-exam-message");
     document.getElementById("exam-message-title").textContent =
       "الامتحان غير موجود";
@@ -4628,6 +4745,7 @@ class AppViewManager {
 
   onExamAlreadyTaken(exam, existingSub) {
     this.hideLoading();
+    this.clearExamSessionState();
     this.switchView("view-exam-message");
     document.getElementById("exam-message-title").textContent =
       " تم أداء هذا الامتحان مسبقاً";

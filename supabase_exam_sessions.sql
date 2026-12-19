@@ -1,5 +1,5 @@
 -- ============================================================================
--- Exam Sessions Lock (Prevent re-entering an exam after leaving without submit)
+-- Exam Sessions Tracking (Record exam entry while allowing safe resume before submit)
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS public.exam_sessions (
@@ -13,8 +13,9 @@ CREATE TABLE IF NOT EXISTS public.exam_sessions (
 
 ALTER TABLE public.exam_sessions ENABLE ROW LEVEL SECURITY;
 
--- Atomically check & record exam entry.
--- Returns { "allowed": true } on first entry, or { "allowed": false, "started_at": ... } if already entered.
+-- Atomically record exam entry and allow resuming an unsubmitted exam session.
+-- Returns { "allowed": true, "resumed": false } on first entry,
+-- or { "allowed": true, "resumed": true, "started_at": ... } when re-entering before submit.
 CREATE OR REPLACE FUNCTION public.rpc_start_exam_session(
   p_exam_id UUID,
   p_student_number TEXT,
@@ -38,15 +39,17 @@ BEGIN
   ON CONFLICT (exam_id, student_number) DO NOTHING;
 
   IF FOUND THEN
-    RETURN jsonb_build_object('allowed', true);
+    RETURN jsonb_build_object('allowed', true, 'resumed', false);
   END IF;
 
   SELECT started_at INTO v_existing_started_at
   FROM public.exam_sessions
   WHERE exam_id = p_exam_id AND student_number = v_clean_number;
 
+  -- Allow resuming an unsubmitted exam session after accidental exit, page refresh, or network drop
   RETURN jsonb_build_object(
-    'allowed', false,
+    'allowed', true,
+    'resumed', true,
     'started_at', v_existing_started_at
   );
 END;

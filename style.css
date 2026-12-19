@@ -2866,6 +2866,13 @@ h3, .h3-fluid {
     display: none !important; /* Hide text, keep icons on tiny screens to save space */
   }
 
+  .header-btn,
+  .elite-corner-badge {
+    min-width: 44px;
+    padding: 8px;
+    justify-content: center;
+  }
+
   /* Full-width form inputs on small phones without breaking inline action pills */
   input[type="text"],
   input[type="password"],
@@ -3717,8 +3724,17 @@ body.dark-theme .student-attendance-box.closed-time {
 
 /* --- EXAM MODE: keep the countdown and submit button visible while scrolling --- */
 /* overflow-x: hidden on body makes it a non-scrolling scroll container, which breaks position: sticky */
+html.exam-mode-active,
 body.exam-mode {
   overflow-x: clip;
+  overscroll-behavior-y: none;
+}
+
+body.exam-mode #global-back-btn,
+body.exam-mode #btn-admin-gate-trigger,
+body.exam-mode #btn-download-app-header,
+body.exam-mode #top-right-creators-btn {
+  display: none !important;
 }
 
 @media screen and (max-width: 768px) {
