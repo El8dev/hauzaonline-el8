@@ -69,7 +69,7 @@ DECLARE
   v_deleted_count INT;
   v_clean_number TEXT := trim(COALESCE(p_student_number, ''));
 BEGIN
-  IF auth.role() <> 'authenticated' THEN
+  IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'Unauthorized: admin login required';
   END IF;
 
@@ -107,7 +107,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.role() <> 'authenticated' THEN
+  IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'Unauthorized: admin login required';
   END IF;
 

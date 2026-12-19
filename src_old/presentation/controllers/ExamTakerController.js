@@ -12,6 +12,8 @@ window.ExamTakerController = class ExamTakerController {
   }
 
   async loadExam(examId) {
+    if (this._loadingExam) return;
+    this._loadingExam = true;
     this.view.showLoading();
     try {
       const examData = await this.examRepository.getExamById(examId);
@@ -69,8 +71,9 @@ window.ExamTakerController = class ExamTakerController {
 
       // قفل الجلسة عند الدخول لمنع الخروج والعودة لاحقاً
       const studentNumber = String(student.memberNumber || student.studentPhone || "").trim();
-      if (studentNumber && window.supabaseClient) {
-        const { data: sessionRes, error: sessionErr } = await window.supabaseClient.rpc("rpc_start_exam_session", {
+      const supabase = window.getSupabaseClient ? window.getSupabaseClient() : null;
+      if (studentNumber && supabase) {
+        const { data: sessionRes, error: sessionErr } = await supabase.rpc("rpc_start_exam_session", {
           p_exam_id: exam.id,
           p_student_number: studentNumber,
           p_student_name: student.loginName || student.studentName || null,
@@ -87,6 +90,8 @@ window.ExamTakerController = class ExamTakerController {
       this.view.renderExamTaker({ exam, questions });
     } catch (e) {
       this.view.showError(e.message);
+    } finally {
+      this._loadingExam = false;
     }
   }
 

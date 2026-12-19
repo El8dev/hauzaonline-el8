@@ -3456,7 +3456,9 @@ class AppViewManager {
         if (studentNumber === null) return;
         try {
           this.showLoading();
-          const { data, error } = await window.supabaseClient.rpc("rpc_reset_exam_session", {
+          const supabase = window.getSupabaseClient();
+          if (!supabase) throw new Error("تعذر الاتصال بقاعدة البيانات.");
+          const { data, error } = await supabase.rpc("rpc_reset_exam_session", {
             p_exam_id: examId,
             p_student_number: studentNumber.trim() || null,
           });
@@ -3498,14 +3500,34 @@ class AppViewManager {
       this.creatorController.submissionRepository.listAllSubmissions(),
       this.creatorController.examRepository.getMaxScoresByExam(),
     ]);
+    const subsByStudentId = new Map();
     const subsByPhone = new Map();
     submissions.forEach((s) => {
-      const key = s.student_phone || "";
-      if (!subsByPhone.has(key)) subsByPhone.set(key, []);
-      subsByPhone.get(key).push(s);
+      if (s.student_id) {
+        if (!subsByStudentId.has(s.student_id)) subsByStudentId.set(s.student_id, []);
+        subsByStudentId.get(s.student_id).push(s);
+      } else {
+        const key = (s.student_phone || "").trim();
+        if (!subsByPhone.has(key)) subsByPhone.set(key, []);
+        subsByPhone.get(key).push(s);
+      }
     });
-    this.academicCache = { at: Date.now(), students, exams, submissions, maxScores, subsByPhone };
+    this.academicCache = { at: Date.now(), students, exams, submissions, maxScores, subsByStudentId, subsByPhone };
     return this.academicCache;
+  }
+
+  getStudentSubmissions(student, data = this.academicCache) {
+    if (!data || !student) return [];
+    const byId = student.id && data.subsByStudentId ? data.subsByStudentId.get(student.id) || [] : [];
+    const phone = (student.student_phone || student.phone || "").trim();
+    const legacyByPhone = phone && data.subsByPhone ? data.subsByPhone.get(phone) || [] : [];
+    if (legacyByPhone.length === 0) return byId;
+    const normStudName = normalizeArabic(student.student_name || student.studentName || "");
+    const matchedLegacy = legacyByPhone.filter((s) => {
+      const normSubName = normalizeArabic(s.student_name || "");
+      return !normSubName || !normStudName || normSubName === normStudName;
+    });
+    return byId.length === 0 ? matchedLegacy : [...byId, ...matchedLegacy];
   }
 
   invalidateAcademicData() {
@@ -3518,7 +3540,7 @@ class AppViewManager {
     const targetStage = stage || student.stage;
     return computeStageResults({
       exams: data.exams,
-      submissions: data.subsByPhone.get(student.student_phone || student.phone) || [],
+      submissions: this.getStudentSubmissions(student, data),
       stage: targetStage,
       section: student.qualification,
       requiredSubjects: this.getStageSubjects(targetStage),
@@ -4331,7 +4353,8 @@ class AppViewManager {
   // ===================== حل الامتحان =====================
 
   examAnswersKey(examId) {
-    return `mzmz_answers_${examId}_${this.currentStudent ? this.currentStudent.studentPhone : ""}`;
+    const key = this.currentStudent ? (this.currentStudent.id || this.currentStudent.memberNumber || this.currentStudent.studentPhone || "") : "";
+    return `mzmz_answers_${examId}_${key}`;
   }
 
   stopExamTimer() {
@@ -4374,7 +4397,8 @@ class AppViewManager {
     headerBadge.appendChild(totalSpan);
 
     // ترتيب عشوائي ثابت لكل محاولة (لا يتغير عند إعادة تحميل الصفحة)
-    const attemptKey = `mzmz_attempt_${exam.id}_${this.currentStudent.studentPhone}`;
+    const studentKey = this.currentStudent.id || this.currentStudent.memberNumber || this.currentStudent.studentPhone || "";
+    const attemptKey = `mzmz_attempt_${exam.id}_${studentKey}`;
     let attemptId = sessionStorage.getItem(attemptKey);
     if (!attemptId) {
       attemptId = "attempt_" + Math.random().toString(36).substring(2);
@@ -4670,7 +4694,7 @@ class AppViewManager {
     this.renderFilteredExamResults();
   }
 
-  renderFilteredExamResults() {
+  async renderFilteredExamResults() {
     const data = this.currentExamViewData;
     if (!data) return;
     const { exam, questions, submissions } = data;
@@ -4682,10 +4706,12 @@ class AppViewManager {
     const searchInput = document.getElementById("results-search-input");
 
     const students = (this.academicCache && this.academicCache.students) || [];
+    const byId = new Map();
     const byPhone = new Map();
     const byNormPhone = new Map();
     const byNormName = new Map();
     students.forEach((s) => {
+      if (s.id) byId.set(s.id, s);
       if (s.student_phone) {
         if (!byPhone.has(s.student_phone)) byPhone.set(s.student_phone, s);
         const np = normalizePhone(s.student_phone);
@@ -4698,12 +4724,18 @@ class AppViewManager {
     });
 
     const findStudent = (sub) => {
+      if (sub.studentId && byId.has(sub.studentId)) {
+        return byId.get(sub.studentId);
+      }
+      const normSubName = normalizeArabic(sub.studentName || "");
+      if (normSubName && byNormName.has(normSubName)) {
+        return byNormName.get(normSubName);
+      }
       if (sub.studentPhone) {
         const direct = byPhone.get(sub.studentPhone) || byNormPhone.get(normalizePhone(sub.studentPhone));
         if (direct) return direct;
       }
-      const normSubName = normalizeArabic(sub.studentName || "");
-      return normSubName ? byNormName.get(normSubName) || null : null;
+      return null;
     };
 
     let filteredSubmissions = submissions.map((sub) => ({ sub, student: findStudent(sub) }));
@@ -4743,9 +4775,49 @@ class AppViewManager {
       );
     }
 
+    // جلب الجلسات المفتوحة (طالبات دخلن الامتحان ولم يُسلّمن بعد)
+    let unsubmittedSessions = [];
+    const supabase = window.getSupabaseClient ? window.getSupabaseClient() : null;
+    if (supabase) {
+      try {
+        const { data: sessData } = await supabase.rpc("rpc_get_exam_sessions", { p_exam_id: exam.id });
+        const submittedKeys = new Set(
+          (submissions || []).flatMap((s) => {
+            const st = findStudent(s);
+            return [
+              String(st?.member_number ?? st?.hawza_number ?? "").trim(),
+              String(s.studentPhone || "").trim(),
+              normalizeArabic(s.studentName || ""),
+            ];
+          }).filter(Boolean)
+        );
+        unsubmittedSessions = (sessData || []).filter(
+          (sess) =>
+            !submittedKeys.has(String(sess.student_number || "").trim()) &&
+            !submittedKeys.has(normalizeArabic(sess.student_name || ""))
+        );
+      } catch (e) {
+        console.warn("Could not load exam sessions:", e);
+      }
+    }
+
+    const unsubmittedHtml = unsubmittedSessions.length > 0 ? `
+      <div style="margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-hover);">
+        <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem;">طالبات دخلن الامتحان ولم يُسلّمن (${unsubmittedSessions.length})</h4>
+        <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+          ${unsubmittedSessions.map((sess) => `
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; background: var(--card-bg, #fff); border-radius: 6px;">
+              <span><strong>${escapeHtml(sess.student_name || sess.student_number)}</strong> <small class="text-muted">(${escapeHtml(sess.student_number)})</small></span>
+              <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(sess.student_number)}, ${jsArg(sess.student_name || sess.student_number)})" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">إعادة فتح</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    ` : "";
+
     if (filteredSubmissions.length === 0) {
       if (metaContainer) metaContainer.innerHTML = "";
-      if (container) container.innerHTML = `<p class="text-muted text-center" style="padding: 2rem 0;">لا توجد تسليمات مسجلة بهذه الفلاتر.</p>`;
+      if (container) container.innerHTML = `<p class="text-muted text-center" style="padding: 2rem 0;">لا توجد تسليمات مسجلة بهذه الفلاتر.</p>${unsubmittedHtml}`;
       return;
     }
 
@@ -4776,7 +4848,7 @@ class AppViewManager {
               <td style="font-size: 0.8rem; color: var(--text-muted); min-width: 120px;">${escapeHtml(dateStr)}</td>
               <td class="no-print" style="white-space: nowrap; min-width: 210px;">
                 <button onclick="window.openExamDetails(${jsArg(exam.id)}, ${jsArg(sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-primary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;">مراجعة الورقة</button>
-                <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(student?.memberNumber || sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-secondary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;" title="السماح للطالبة بإعادة دخول الامتحان">إعادة فتح</button>
+                <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(student?.member_number || student?.hawza_number || sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-secondary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;" title="السماح للطالبة بإعادة دخول الامتحان">إعادة فتح</button>
                 <button onclick="window.app.creatorController.deleteExamResult(${jsArg(sub.id)}, ${jsArg(exam.id)})" class="btn-danger" style="padding: 0.3rem 0.5rem; font-size: 0.8rem;">حذف</button>
               </td>
             </tr>
@@ -4800,39 +4872,6 @@ class AppViewManager {
         <p class="text-muted" style="font-size:0.85rem; margin: 0.35rem 0 0.75rem;">عدد التسليمات: ${filteredSubmissions.length} | ✅ صحيحة، ◐ صحيحة جزئياً، ❌ خاطئة، - بدون إجابة</p>
       `;
     }
-
-    // جلب الجلسات المفتوحة (طالبات دخلن الامتحان ولم يُسلّمن بعد)
-    let unsubmittedSessions = [];
-    if (window.supabaseClient) {
-      try {
-        const { data: sessData } = await window.supabaseClient.rpc("rpc_get_exam_sessions", { p_exam_id: exam.id });
-        const submittedKeys = new Set(
-          (submissions || []).flatMap((s) => [
-            String(s.studentPhone || "").trim(),
-            String(s.studentName || "").trim(),
-          ]).filter(Boolean)
-        );
-        unsubmittedSessions = (sessData || []).filter(
-          (sess) => !submittedKeys.has(String(sess.student_number || "").trim()) && !submittedKeys.has(String(sess.student_name || "").trim())
-        );
-      } catch (e) {
-        console.warn("Could not load exam sessions:", e);
-      }
-    }
-
-    const unsubmittedHtml = unsubmittedSessions.length > 0 ? `
-      <div style="margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-hover);">
-        <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem;">طالبات دخلن الامتحان ولم يُسلّمن (${unsubmittedSessions.length})</h4>
-        <div style="display: flex; flex-direction: column; gap: 0.4rem;">
-          ${unsubmittedSessions.map((sess) => `
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; background: var(--card-bg, #fff); border-radius: 6px;">
-              <span><strong>${escapeHtml(sess.student_name || sess.student_number)}</strong> <small class="text-muted">(${escapeHtml(sess.student_number)})</small></span>
-              <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(sess.student_number)}, ${jsArg(sess.student_name || sess.student_number)})" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">إعادة فتح</button>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    ` : "";
 
     container.innerHTML = `
       <table class="results-table">
@@ -4862,12 +4901,17 @@ class AppViewManager {
     if (!window.confirm(`هل تريد إعادة فتح الامتحان للطالبة "${studentName || studentNumber}"؟`)) return;
     try {
       this.showLoading();
-      const { data, error } = await window.supabaseClient.rpc("rpc_reset_exam_session", {
+      const supabase = window.getSupabaseClient();
+      if (!supabase) throw new Error("تعذر الاتصال بقاعدة البيانات.");
+      const { data, error } = await supabase.rpc("rpc_reset_exam_session", {
         p_exam_id: examId,
         p_student_number: String(studentNumber).trim(),
       });
       if (error) throw error;
       this.showSuccess(`تمت إعادة فتح الامتحان للطالبة (تم مسح ${data?.deleted ?? 0} جلسة).`);
+      if (this.currentExamViewData && this.currentExamViewData.exam?.id === examId) {
+        await this.renderFilteredExamResults();
+      }
     } catch (err) {
       this.showError("فشل إعادة فتح الامتحان: " + err.message);
     } finally {
@@ -4896,9 +4940,13 @@ class AppViewManager {
       const submissions = await subRepo.getSubmissionsByExam(examId);
 
       const phone = (studentPhone || "").trim();
-      const sub = phone
-        ? submissions.find((s) => (s.student_phone || "").trim() === phone)
-        : submissions.find((s) => (s.student_name || "").trim() === (studentName || "").trim());
+      const normName = normalizeArabic(studentName || "");
+      const sub =
+        (phone && normName
+          ? submissions.find((s) => (s.student_phone || "").trim() === phone && normalizeArabic(s.student_name || "") === normName)
+          : null) ||
+        (normName ? submissions.find((s) => normalizeArabic(s.student_name || "") === normName) : null) ||
+        (phone ? submissions.find((s) => (s.student_phone || "").trim() === phone) : null);
 
       this.hideLoading();
 
@@ -5014,7 +5062,7 @@ class AppViewManager {
       const examsById = new Map(data.exams.map((e) => [e.id, e]));
 
       approvedStudents.forEach((stud) => {
-        const subs = data.subsByPhone.get(stud.student_phone) || [];
+        const subs = this.getStudentSubmissions(stud, data);
         const submittedIds = new Set(subs.map((s) => s.exam_id));
         const history = [];
 
