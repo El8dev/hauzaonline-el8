@@ -3489,6 +3489,7 @@ class AppViewManager {
               <div class="button-bar" style="flex-wrap: wrap;">
                 <button onclick="window.copyToClipboard(${jsArg(shareUrl)})" class="btn-secondary" style="font-size: 0.85rem;"> نسخ الرابط</button>
                 <button data-exam-results="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;"> عرض النتائج</button>
+                <button data-exam-edit="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="تعديل عنوان الامتحان ووقته وأسئلته وإجاباته الصحيحة"> تعديل الامتحان</button>
                 <button data-exam-extend="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="تعديل وقت انتهاء الامتحان"> تعديل الوقت</button>
                 <button data-exam-reset="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="السماح لطالبة بإعادة دخول الامتحان"> إعادة فتح</button>
                 <button data-exam-delete="${escapeHtml(exam.id)}" class="btn-danger" style="font-size: 0.85rem; padding: 0.4rem 0.8rem; margin-inline-start: auto;"> حذف</button>
@@ -3501,6 +3502,9 @@ class AppViewManager {
     const byId = new Map(filtered.map((e) => [e.id, e]));
     container.querySelectorAll("[data-exam-results]").forEach((btn) => {
       btn.addEventListener("click", () => this.creatorController.loadExamResults(btn.dataset.examResults));
+    });
+    container.querySelectorAll("[data-exam-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => this.openEditExamModal(btn.dataset.examEdit));
     });
     container.querySelectorAll("[data-exam-extend]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -4607,6 +4611,10 @@ class AppViewManager {
         const inp = lbl.querySelector("input");
         lbl.classList.toggle("selected", inp.checked);
       });
+      const card = group.closest(".form-card");
+      if (card && group.querySelector("input:checked")) {
+        card.style.border = "";
+      }
       try {
         localStorage.setItem(this.examAnswersKey(exam.id), JSON.stringify(collectAnswers()));
       } catch (err) {
@@ -4633,8 +4641,26 @@ class AppViewManager {
       if (submitting) return;
       const answers = collectAnswers();
       if (!auto) {
-        const unanswered = displayedQuestions.length - Object.keys(answers).length;
-        if (unanswered > 0 && !confirm(`لم تُجيبي على ${unanswered} سؤال. هل تريدين تسليم الامتحان الآن؟`)) {
+        container.querySelectorAll(".form-card").forEach((c) => {
+          c.style.border = "";
+        });
+        const unansweredQuestions = displayedQuestions.filter((q) => answers[q.id] === undefined);
+        if (unansweredQuestions.length > 0) {
+          let firstCard = null;
+          unansweredQuestions.forEach((q) => {
+            const qGroup = container.querySelector(`.options-container[data-question-id="${CSS.escape(q.id)}"]`);
+            const qCard = qGroup ? qGroup.closest(".form-card") : null;
+            if (qCard) {
+              qCard.style.border = "2px solid #dc2626";
+              if (!firstCard) firstCard = qCard;
+            }
+          });
+          if (firstCard) {
+            firstCard.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          this.showError(
+            `يرجى الإجابة على جميع الأسئلة قبل التسليم (متبقي ${unansweredQuestions.length} سؤال).`
+          );
           return;
         }
       }
@@ -4966,7 +4992,7 @@ class AppViewManager {
               <td style="font-size: 0.8rem; color: var(--text-muted); min-width: 120px;">${escapeHtml(dateStr)}</td>
               <td class="no-print" style="white-space: nowrap; min-width: 210px;">
                 <button onclick="window.openExamDetails(${jsArg(exam.id)}, ${jsArg(sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-primary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;">مراجعة الورقة</button>
-                <button onclick="window.app.resetStudentExamSession(${jsArg(exam.id)}, ${jsArg(student?.member_number || student?.hawza_number || sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-secondary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;" title="السماح للطالبة بإعادة دخول الامتحان">إعادة فتح</button>
+                <button onclick="window.app.redoStudentExam(${jsArg(exam.id)}, ${jsArg(sub.id)}, ${jsArg(student?.member_number || student?.hawza_number || sub.studentPhone || "")}, ${jsArg(sub.studentName || "")})" class="btn-secondary" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; margin-left: 0.35rem;" title="حذف تسليم الطالبة وجلستها للسماح لها بإعادة الامتحان">إعادة الامتحان</button>
                 <button onclick="window.app.creatorController.deleteExamResult(${jsArg(sub.id)}, ${jsArg(exam.id)})" class="btn-danger" style="padding: 0.3rem 0.5rem; font-size: 0.8rem;">حذف</button>
               </td>
             </tr>
@@ -5034,6 +5060,330 @@ class AppViewManager {
       this.showError("فشل إعادة فتح الامتحان: " + err.message);
     } finally {
       this.hideLoading();
+    }
+  }
+
+  async redoStudentExam(examId, submissionId, studentNumber, studentName) {
+    const label = studentName || studentNumber || "الطالبة";
+    if (
+      !window.confirm(
+        `هل تريد السماح لـ "${label}" بإعادة الامتحان؟\nسيتم حذف تسليمها السابق ودرجتها وجلسة دخولها بشكل نهائي لتتمكن من الدخول مجدداً.`
+      )
+    ) {
+      return;
+    }
+    try {
+      this.showLoading();
+      const supabase = window.getSupabaseClient();
+      if (!supabase) throw new Error("تعذر الاتصال بقاعدة البيانات.");
+      const { data, error } = await supabase.rpc("rpc_admin_redo_exam_for_student", {
+        p_exam_id: examId,
+        p_submission_id: submissionId || null,
+        p_student_number: studentNumber ? String(studentNumber).trim() : null,
+      });
+      if (error) {
+        if (window.isMissingRpcError && window.isMissingRpcError(error)) {
+          throw new Error("يرجى تشغيل ملف supabase_exam_admin_tools.sql في Supabase أولاً لتفعيل إعادة الامتحان لطالبة.");
+        }
+        throw error;
+      }
+      this.showSuccess(
+        `تمت إعادة الامتحان للطالبة "${label}" (حُذف ${data?.deleted_submissions ?? 0} تسليم و${data?.deleted_sessions ?? 0} جلسة).`
+      );
+      await this.creatorController.loadExamResults(examId);
+    } catch (err) {
+      this.showError("فشل إعادة الامتحان للطالبة: " + err.message);
+    } finally {
+      this.hideLoading();
+    }
+  }
+
+  async openEditExamModal(examId) {
+    try {
+      this.showLoading();
+      const supabase = window.getSupabaseClient();
+      if (!supabase) throw new Error("تعذر الاتصال بقاعدة البيانات.");
+
+      const { data: exam, error: examErr } = await supabase
+        .from("exams")
+        .select("*")
+        .eq("id", examId)
+        .single();
+      if (examErr || !exam) throw new Error("تعذر جلب بيانات الامتحان.");
+
+      const { data: questions, error: qErr } = await supabase
+        .from("questions")
+        .select("*")
+        .eq("exam_id", examId)
+        .order("created_at", { ascending: true });
+      if (qErr) throw new Error("تعذر جلب أسئلة الامتحان: " + qErr.message);
+
+      this.hideLoading();
+
+      const toLocalDatetimeInput = (iso) => {
+        if (!iso) return "";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return "";
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      };
+
+      const existingModal = document.getElementById("edit-exam-modal");
+      if (existingModal) existingModal.remove();
+
+      const modal = document.createElement("div");
+      modal.id = "edit-exam-modal";
+      modal.className = "modal-overlay";
+      modal.style.cssText =
+        "position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 1rem;";
+
+      const qBlocks = (questions || [])
+        .map((q, qIdx) => {
+          const rawOpts = Array.isArray(q.options) ? q.options : [];
+          const optsHtml = rawOpts
+            .map((opt, oIdx) => {
+              const text = typeof opt === "string" ? opt : opt?.text || "";
+              const isCorrect =
+                typeof opt === "object" && opt !== null
+                  ? opt.isCorrect === true || opt.isCorrect === "true"
+                  : Number(q.correct_option_index) === oIdx;
+              return `
+                <div class="edit-opt-row" style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.4rem;">
+                  <input type="checkbox" class="edit-q-correct" value="${oIdx}" ${isCorrect ? "checked" : ""} title="إجابة صحيحة" />
+                  <input type="text" class="edit-q-opt-text form-control" value="${escapeHtml(text)}" placeholder="نص الخيار ${oIdx + 1}" style="flex:1; padding:0.4rem;" />
+                  <button type="button" class="btn-danger edit-remove-opt" style="padding:0.25rem 0.5rem; font-size:0.75rem;" title="حذف الخيار">✕</button>
+                </div>`;
+            })
+            .join("");
+
+          return `
+            <div class="edit-q-card form-card" data-q-id="${escapeHtml(q.id)}" style="margin-bottom:1rem; padding:0.9rem; border:1px solid var(--border-color); border-radius:8px;">
+              <div style="display:flex; gap:0.5rem; align-items:center; margin-bottom:0.6rem; flex-wrap:wrap;">
+                <strong style="color:var(--primary-color);">س${qIdx + 1}:</strong>
+                <input type="text" class="edit-q-text form-control" value="${escapeHtml(q.question_text || "")}" style="flex:1; min-width:200px; padding:0.4rem;" />
+                <label style="font-size:0.85rem; display:flex; align-items:center; gap:0.25rem;">
+                  الدرجة:
+                  <input type="number" step="0.25" min="0.25" class="edit-q-points form-control" value="${escapeHtml(String(q.points ?? 1))}" style="width:75px; padding:0.35rem;" />
+                </label>
+              </div>
+              <div class="edit-opts-list">${optsHtml}</div>
+              <button type="button" class="btn-secondary edit-add-opt" style="font-size:0.8rem; padding:0.25rem 0.6rem; margin-top:0.25rem;">+ إضافة خيار</button>
+            </div>`;
+        })
+        .join("");
+
+      modal.innerHTML = `
+        <div class="form-card" style="width:100%; max-width:780px; max-height:90vh; overflow-y:auto; padding:1.25rem; background:var(--card-bg, #fff); border-radius:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+            <h3 style="margin:0;">تعديل الامتحان</h3>
+            <button type="button" id="edit-exam-close" class="btn-secondary" style="padding:0.3rem 0.7rem;">إغلاق</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem; margin-bottom:1rem;">
+            <div>
+              <label style="font-size:0.85rem; font-weight:600;">عنوان الامتحان</label>
+              <input type="text" id="edit-exam-title" class="form-control" value="${escapeHtml(exam.title || "")}" style="width:100%; padding:0.45rem;" />
+            </div>
+            <div>
+              <label style="font-size:0.85rem; font-weight:600;">المرحلة المستهدفة</label>
+              <input type="text" id="edit-exam-stage" class="form-control" value="${escapeHtml(exam.target_stage || "")}" style="width:100%; padding:0.45rem;" />
+            </div>
+            <div>
+              <label style="font-size:0.85rem; font-weight:600;">وقت البدء</label>
+              <input type="datetime-local" id="edit-exam-start" class="form-control" value="${escapeHtml(toLocalDatetimeInput(exam.start_time))}" style="width:100%; padding:0.45rem;" />
+            </div>
+            <div>
+              <label style="font-size:0.85rem; font-weight:600;">وقت الانتهاء</label>
+              <input type="datetime-local" id="edit-exam-end" class="form-control" value="${escapeHtml(toLocalDatetimeInput(exam.end_time))}" style="width:100%; padding:0.45rem;" />
+            </div>
+          </div>
+
+          <label style="display:flex; align-items:center; gap:0.5rem; margin-bottom:1rem; font-size:0.9rem;">
+            <input type="checkbox" id="edit-exam-shuffle" ${exam.shuffle_order !== false ? "checked" : ""} />
+            ترتيب عشوائي للأسئلة والخيارات
+          </label>
+
+          <hr style="margin:1rem 0; border-color:var(--border-color);" />
+          <h4 style="margin:0 0 0.75rem;">الأسئلة والإجابات الصحيحة (${(questions || []).length})</h4>
+          <div id="edit-exam-questions-list">${qBlocks}</div>
+
+          <label style="display:flex; align-items:center; gap:0.5rem; margin:1rem 0; padding:0.6rem; background:var(--bg-hover, #f8fafc); border-radius:8px; font-size:0.9rem;">
+            <input type="checkbox" id="edit-exam-regrade" checked />
+            إعادة تصحيح جميع التسليمات الحالية تلقائياً بعد الحفظ
+          </label>
+
+          <div style="display:flex; gap:0.5rem; justify-content:flex-end;">
+            <button type="button" id="edit-exam-cancel" class="btn-secondary">إلغاء</button>
+            <button type="button" id="edit-exam-save" class="btn-primary">حفظ التعديلات</button>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+
+      const close = () => modal.remove();
+      modal.querySelector("#edit-exam-close").addEventListener("click", close);
+      modal.querySelector("#edit-exam-cancel").addEventListener("click", close);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) close();
+      });
+
+      const reindexOpts = (card) => {
+        card.querySelectorAll(".edit-opt-row").forEach((row, idx) => {
+          const cb = row.querySelector(".edit-q-correct");
+          if (cb) cb.value = String(idx);
+        });
+      };
+
+      modal.querySelectorAll(".edit-q-card").forEach((card) => {
+        const optsList = card.querySelector(".edit-opts-list");
+        optsList.addEventListener("click", (e) => {
+          if (e.target.classList.contains("edit-remove-opt")) {
+            if (optsList.querySelectorAll(".edit-opt-row").length <= 2) {
+              this.showError("يجب إبقاء خيارين على الأقل لكل سؤال.");
+              return;
+            }
+            e.target.closest(".edit-opt-row").remove();
+            reindexOpts(card);
+          }
+        });
+        card.querySelector(".edit-add-opt").addEventListener("click", () => {
+          const idx = optsList.querySelectorAll(".edit-opt-row").length;
+          const row = document.createElement("div");
+          row.className = "edit-opt-row";
+          row.style.cssText = "display:flex; align-items:center; gap:0.5rem; margin-bottom:0.4rem;";
+          row.innerHTML = `
+            <input type="checkbox" class="edit-q-correct" value="${idx}" title="إجابة صحيحة" />
+            <input type="text" class="edit-q-opt-text form-control" value="" placeholder="نص الخيار ${idx + 1}" style="flex:1; padding:0.4rem;" />
+            <button type="button" class="btn-danger edit-remove-opt" style="padding:0.25rem 0.5rem; font-size:0.75rem;" title="حذف الخيار">✕</button>
+          `;
+          optsList.appendChild(row);
+        });
+      });
+
+      modal.querySelector("#edit-exam-save").addEventListener("click", async () => {
+        const newTitle = modal.querySelector("#edit-exam-title").value.trim();
+        const newStage = modal.querySelector("#edit-exam-stage").value.trim();
+        const startVal = modal.querySelector("#edit-exam-start").value;
+        const endVal = modal.querySelector("#edit-exam-end").value;
+        const newShuffle = modal.querySelector("#edit-exam-shuffle").checked;
+        const doRegrade = modal.querySelector("#edit-exam-regrade").checked;
+
+        if (!newTitle) {
+          this.showError("عنوان الامتحان مطلوب.");
+          return;
+        }
+        const newStartDate = startVal ? new Date(startVal) : null;
+        const newEndDate = endVal ? new Date(endVal) : null;
+        if (newStartDate && newEndDate && newEndDate <= newStartDate) {
+          this.showError("وقت الانتهاء يجب أن يكون بعد وقت البدء.");
+          return;
+        }
+
+        const updates = [];
+        let validationError = null;
+        modal.querySelectorAll(".edit-q-card").forEach((card, qIdx) => {
+          if (validationError) return;
+          const qId = card.dataset.qId;
+          const qText = card.querySelector(".edit-q-text").value.trim();
+          const points = Math.round((parseFloat(toLatinDigits(card.querySelector(".edit-q-points").value)) || 0) * 100) / 100;
+          if (!qText) {
+            validationError = `نص السؤال رقم ${qIdx + 1} مطلوب.`;
+            return;
+          }
+          if (!(points > 0)) {
+            validationError = `درجة السؤال رقم ${qIdx + 1} يجب أن تكون أكبر من صفر.`;
+            return;
+          }
+          const rows = Array.from(card.querySelectorAll(".edit-opt-row"));
+          const correctIndices = [];
+          rows.forEach((row, oIdx) => {
+            if (row.querySelector(".edit-q-correct")?.checked) correctIndices.push(oIdx);
+          });
+          if (correctIndices.length === 0) {
+            validationError = `السؤال رقم ${qIdx + 1} يجب أن يحتوي على إجابة صحيحة واحدة على الأقل.`;
+            return;
+          }
+          const scorePerOption = Math.round((points / correctIndices.length) * 10000) / 10000;
+          const stamp = Date.now();
+          const options = rows.map((row, oIdx) => ({
+            id: `opt_${stamp}_${qIdx}_${oIdx}`,
+            text: row.querySelector(".edit-q-opt-text").value.trim(),
+            isCorrect: correctIndices.includes(oIdx),
+            score: correctIndices.includes(oIdx) ? scorePerOption : 0,
+          }));
+          updates.push({
+            id: qId,
+            question_text: qText,
+            points,
+            options,
+            correct_option_index: correctIndices[0],
+          });
+        });
+
+        if (validationError) {
+          this.showError(validationError);
+          return;
+        }
+
+        try {
+          this.showLoading();
+          const examPatch = {
+            title: newTitle,
+            target_stage: newStage || exam.target_stage,
+            shuffle_order: newShuffle,
+          };
+          if (newStartDate) examPatch.start_time = newStartDate.toISOString();
+          if (newEndDate) examPatch.end_time = newEndDate.toISOString();
+
+          const { error: upExamErr } = await supabase
+            .from("exams")
+            .update(examPatch)
+            .eq("id", examId);
+          if (upExamErr) throw upExamErr;
+
+          for (const qUp of updates) {
+            const { error: upQErr } = await supabase
+              .from("questions")
+              .update({
+                question_text: qUp.question_text,
+                points: qUp.points,
+                options: qUp.options,
+                correct_option_index: qUp.correct_option_index,
+              })
+              .eq("id", qUp.id)
+              .eq("exam_id", examId);
+            if (upQErr) throw upQErr;
+          }
+
+          let regradeNote = "";
+          if (doRegrade) {
+            const { data: rgData, error: rgErr } = await supabase.rpc("rpc_regrade_exam", {
+              p_exam_id: examId,
+            });
+            if (rgErr) {
+              if (window.isMissingRpcError && window.isMissingRpcError(rgErr)) {
+                regradeNote = " (لم تتم إعادة التصحيح: شغّل supabase_exam_admin_tools.sql أولاً)";
+              } else {
+                throw rgErr;
+              }
+            } else {
+              regradeNote = ` (تمت إعادة تصحيح ${rgData?.regraded ?? 0} تسليم)`;
+            }
+          }
+
+          close();
+          this.showSuccess(`تم حفظ تعديلات الامتحان بنجاح${regradeNote}.`);
+          await this.creatorController.loadMyExams();
+        } catch (err) {
+          this.showError("فشل حفظ تعديلات الامتحان: " + err.message);
+        } finally {
+          this.hideLoading();
+        }
+      });
+    } catch (err) {
+      this.hideLoading();
+      this.showError(err.message);
     }
   }
 
