@@ -3251,6 +3251,9 @@ class AppViewManager {
         console.warn("Attendance box failed:", attErr);
       }
 
+      if (window.syncServerTime) {
+        await window.syncServerTime();
+      }
       const allExams = await this.creatorController.examRepository.listAllExams();
       const submissions = await this.takerController.submissionRepository.getMySubmissions(this.studentCredentials());
       this.studentPortalCache = { exams: allExams, submissions };
@@ -3289,9 +3292,9 @@ class AppViewManager {
           html += `
                 <div style="text-align: center; padding: 2.5rem; background: var(--card-bg, #f8f9fa); border-radius: 12px; margin-top: 1rem; border: 1px dashed #ccc;">
                   <div style="font-size: 2.5rem; margin-bottom: 1rem;"></div>
-                  <h3 style="color: var(--primary-color); margin-bottom: 0.5rem;">لا توجد امتحانات متاحة حالياً</h3>
-                  <p style="color: var(--text-muted);">لقد أتممت جميع الامتحانات المطلوبة أو أنه لا يوجد امتحان مخصص لك في الوقت الحالي.</p>
-                  <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.5rem;">تظهر هنا امتحانات <strong>${escapeHtml(placement)}</strong> فقط. إذا كانت مرحلتكِ أو شعبتكِ غير صحيحة راجعي الإدارة.</p>
+                  <h3 style="color: var(--primary-color); margin-bottom: 0.5rem;">لا توجد امتحانات نشطة حالياً</h3>
+                  <p style="color: var(--text-muted);">لا يوجد امتحان مفتوح في الوقت الحالي مخصص لـ <strong>${escapeHtml(placement)}</strong>.</p>
+                  <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.5rem;">إذا كان من المفترض وجود امتحان الآن، تحدّثي الصفحة أو راجعي الإدارة للتأكد من مرحلتكِ وشعبتكِ.</p>
                 </div>
               `;
         } else {
@@ -4692,7 +4695,8 @@ class AppViewManager {
         return;
       }
       countdown.style.display = "block";
-      const left = endMs - Date.now();
+      const nowMs = typeof window.getServerNowMs === "function" ? window.getServerNowMs() : Date.now();
+      const left = endMs - nowMs;
       if (left <= 0) {
         countdown.textContent = " انتهى الوقت - جاري تسليم إجاباتك تلقائياً...";
         this.stopExamTimer();

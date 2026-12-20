@@ -26,20 +26,26 @@ window.Exam = class Exam {
     }
   }
 
+  _nowMs() {
+    return typeof window !== "undefined" && typeof window.getServerNowMs === "function"
+      ? window.getServerNowMs()
+      : Date.now();
+  }
+
   isActive() {
-    const now = new Date();
-    if (this.startTime && now < this.startTime) return false;
-    if (this.endTime && now > this.endTime) return false;
+    const now = this._nowMs();
+    if (this.startTime && now < this.startTime.getTime()) return false;
+    if (this.endTime && now > this.endTime.getTime()) return false;
     return true;
   }
 
   isStarted() {
-    const now = new Date();
-    return !this.startTime || now >= this.startTime;
+    const now = this._nowMs();
+    return !this.startTime || now >= this.startTime.getTime();
   }
 
   isEnded() {
-    const now = new Date();
-    return this.endTime && now > this.endTime;
+    const now = this._nowMs();
+    return Boolean(this.endTime && now > this.endTime.getTime());
   }
 }

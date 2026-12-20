@@ -73,11 +73,54 @@ window.fetchAllSupabaseRows = async function fetchAllSupabaseRows(makeQuery, pag
   return all;
 };
 
-// يكتشف عدم وجود دالة RPC في قاعدة البيانات (قبل تشغيل ملف التحديث SQL)
+// مزامنة وقت السيرفر لتفادي أخطاء ساعة جهاز الطالبة (التوقيت المتقدم/المتأخر)
+let serverTimeOffsetMs = 0;
+let serverTimeSyncedAt = 0;
+let serverTimeSyncPromise = null;
+
+window.getServerNowMs = function getServerNowMs() {
+  return Date.now() + serverTimeOffsetMs;
+};
+
+window.syncServerTime = async function syncServerTime(force = false) {
+  const now = Date.now();
+  if (!force && serverTimeSyncedAt > 0 && now - serverTimeSyncedAt < 5 * 60 * 1000) {
+    return serverTimeOffsetMs;
+  }
+  if (serverTimeSyncPromise) return serverTimeSyncPromise;
+
+  const supabase = window.getSupabaseClient ? window.getSupabaseClient() : null;
+  if (!supabase) return serverTimeOffsetMs;
+
+  serverTimeSyncPromise = (async () => {
+    try {
+      const t0 = Date.now();
+      const { data, error } = await supabase.rpc("rpc_server_now");
+      const t1 = Date.now();
+      if (!error && data) {
+        const serverMs = new Date(data).getTime();
+        if (!Number.isNaN(serverMs)) {
+          const clientMidMs = t0 + (t1 - t0) / 2;
+          serverTimeOffsetMs = Math.round(serverMs - clientMidMs);
+          serverTimeSyncedAt = t1;
+        }
+      }
+    } catch (e) {
+      console.warn("Server time sync skipped:", e);
+    } finally {
+      serverTimeSyncPromise = null;
+    }
+    return serverTimeOffsetMs;
+  })();
+
+  return serverTimeSyncPromise;
+};
+
+// يكتشف عدم وجود دالة RPC في PostgREST (فقط PGRST202، وليس أخطاء 42883 داخل جسم دالة موجودة)
 window.isMissingRpcError = function isMissingRpcError(error) {
   if (!error) return false;
   const msg = `${error.message || ""} ${error.details || ""}`;
-  return error.code === "PGRST202" || error.code === "42883" || /Could not find the function|does not exist/i.test(msg);
+  return error.code === "PGRST202" || /Could not find the function/i.test(msg);
 }
 
 // رسائل أخطاء دوال السيرفر بالعربية

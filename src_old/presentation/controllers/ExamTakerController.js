@@ -21,6 +21,9 @@ window.ExamTakerController = class ExamTakerController {
         this.view.onExamNotFound();
         return;
       }
+      if (window.syncServerTime) {
+        await window.syncServerTime();
+      }
       const exam = new window.Exam(examData);
 
       if (exam.isEnded()) {

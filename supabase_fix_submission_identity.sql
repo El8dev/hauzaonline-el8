@@ -187,8 +187,8 @@ BEGIN
     RETURN QUERY
     SELECT s.id,
            s.exam_id,
-           s.score,
-           (SELECT coalesce(sum(q.points), 0) FROM public.questions q WHERE q.exam_id = s.exam_id) AS max_score,
+           s.score::numeric,
+           (SELECT coalesce(sum(q.points), 0)::numeric FROM public.questions q WHERE q.exam_id = s.exam_id) AS max_score,
            s.submitted_at
     FROM public.submissions s
     WHERE s.student_id = v.id

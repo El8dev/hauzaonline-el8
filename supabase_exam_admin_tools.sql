@@ -109,8 +109,7 @@ BEGIN
     END LOOP;
 
     UPDATE public.submissions
-    SET score = ROUND(v_score, 2),
-        max_score = ROUND(v_max, 2)
+    SET score = ROUND(v_score, 2)
     WHERE id = v_sub.id;
 
     v_count := v_count + 1;
