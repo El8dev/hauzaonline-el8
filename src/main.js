@@ -73,6 +73,7 @@ const {
   normalizeArabic,
   toLatinDigits,
   normalizePhone,
+  round2,
   formatScore,
   examType,
   examTargetsStudent,
@@ -5312,28 +5313,112 @@ class AppViewManager {
 </body>
 </html>`;
 
-      const existingFrame = document.getElementById("exam-results-pdf-frame");
-      if (existingFrame) existingFrame.remove();
+      const existingModal = document.getElementById("exam-results-pdf-modal");
+      if (existingModal) existingModal.remove();
 
-      const iframe = document.createElement("iframe");
-      iframe.id = "exam-results-pdf-frame";
-      iframe.style.cssText = "position:fixed; right:0; bottom:0; width:0; height:0; border:0; visibility:hidden;";
-      document.body.appendChild(iframe);
+      const modal = document.createElement("div");
+      modal.id = "exam-results-pdf-modal";
+      modal.className = "modal";
+      modal.style.cssText =
+        "position:fixed; inset:0; z-index:10050; background:rgba(15,23,42,0.72); display:flex; flex-direction:column; align-items:center; overflow-y:auto; padding:1rem;";
+      modal.innerHTML = `
+        <div class="no-print" style="width:100%; max-width:900px; display:flex; flex-wrap:wrap; gap:0.5rem; justify-content:space-between; align-items:center; background:#0f172a; color:#fff; padding:0.75rem 1rem; border-radius:12px 12px 0 0; position:sticky; top:0; z-index:2;">
+          <div style="font-weight:700; font-size:0.95rem;">معاينة كشف النتائج (${rows.length} طالبة)</div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button type="button" id="exam-pdf-print-btn" class="btn-primary" style="padding:0.45rem 1rem; background:#059669; border-color:#059669; font-weight:700; font-size:0.88rem;">حفظ كـ PDF / طباعة</button>
+            <button type="button" id="exam-pdf-download-btn" class="btn-secondary" style="padding:0.45rem 0.9rem; font-size:0.85rem;">تنزيل الكشف</button>
+            <button type="button" id="exam-pdf-close-btn" class="btn-danger" style="padding:0.45rem 0.9rem; font-size:0.85rem;">إغلاق</button>
+          </div>
+        </div>
+        <div id="exam-results-pdf-sheet" style="width:100%; max-width:900px; background:#fff; color:#0f172a; padding:1.25rem; border-radius:0 0 12px 12px; direction:rtl; overflow-x:auto;">
+          <style>
+            #exam-results-pdf-sheet .pdf-header { display:flex; align-items:center; justify-content:space-between; border-bottom:3px solid #1b3d8c; padding-bottom:10px; margin-bottom:14px; gap:12px; flex-wrap:wrap; }
+            #exam-results-pdf-sheet .pdf-brand { display:flex; align-items:center; gap:12px; }
+            #exam-results-pdf-sheet .pdf-brand img { width:54px; height:54px; object-fit:contain; border-radius:50%; border:2px solid #c5a04f; }
+            #exam-results-pdf-sheet .pdf-brand h1 { margin:0; font-size:18px; color:#1b3d8c; }
+            #exam-results-pdf-sheet .pdf-brand p { margin:3px 0 0; font-size:12px; color:#475569; }
+            #exam-results-pdf-sheet .pdf-meta { font-size:12px; color:#334155; line-height:1.7; }
+            #exam-results-pdf-sheet .pdf-summary { display:flex; flex-wrap:wrap; gap:10px 16px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:12px; }
+            #exam-results-pdf-sheet table { width:100%; border-collapse:collapse; font-size:12px; color:#0f172a; }
+            #exam-results-pdf-sheet thead { display:table-header-group; }
+            #exam-results-pdf-sheet tr { page-break-inside:avoid; break-inside:avoid; }
+            #exam-results-pdf-sheet th { background:#1b3d8c; color:#fff; padding:7px 6px; border:1px solid #1b3d8c; font-weight:700; text-align:center; }
+            #exam-results-pdf-sheet th.name { text-align:right; }
+            #exam-results-pdf-sheet td { padding:6px; border:1px solid #cbd5e1; text-align:center; }
+            #exam-results-pdf-sheet td.name { text-align:right; font-weight:600; }
+            #exam-results-pdf-sheet td.score { font-weight:800; direction:ltr; white-space:nowrap; }
+            #exam-results-pdf-sheet td.num { white-space:nowrap; }
+            #exam-results-pdf-sheet tbody tr:nth-child(even) { background:#f8fafc; }
+            #exam-results-pdf-sheet .pdf-footer { margin-top:14px; text-align:center; font-size:11px; color:#64748b; }
+          </style>
+          <div class="pdf-header">
+            <div class="pdf-brand">
+              <img src="${escapeHtml(logoUrl)}" alt="شعار الحوزة" onerror="this.style.display='none'">
+              <div>
+                <h1>حوزة أم البنين النسوية الإلكترونية</h1>
+                <p>كشف نتائج امتحان: <strong>${escapeHtml(exam.title || "")}</strong></p>
+              </div>
+            </div>
+            <div class="pdf-meta">
+              <div><strong>المادة:</strong> ${escapeHtml(subjectLabel)}</div>
+              <div><strong>تاريخ التصدير:</strong> ${escapeHtml(printDate)}</div>
+            </div>
+          </div>
+          <div class="pdf-summary">
+            <span><strong>المرحلة:</strong> ${escapeHtml(stageLabel)}</span>
+            <span><strong>الشعبة:</strong> ${escapeHtml(qualLabel)}</span>
+            <span><strong>عدد الممتحنات:</strong> ${rows.length}</span>
+            <span><strong>الدرجة الكلية:</strong> ${formatScore(totalPoints)}</span>
+            ${avgPct !== null ? `<span><strong>متوسط النسبة:</strong> ${formatScore(avgPct)}%</span>` : ""}
+            ${pcts.length ? `<span><strong>الناجحات:</strong> ${passedCount} / ${pcts.length}</span>` : ""}
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;">#</th>
+                <th class="name">اسم الطالبة</th>
+                <th style="width:76px;">الرقم الحوزوي</th>
+                <th>المرحلة / الشعبة</th>
+                <th style="width:88px;">الدرجة</th>
+                <th style="width:66px;">النسبة</th>
+                <th style="width:78px;">التقدير</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRowsHtml}
+            </tbody>
+          </table>
+          <div class="pdf-footer">صادر من منصة حوزة أم البنين النسوية الإلكترونية</div>
+        </div>
+      `;
 
-      const frameDoc = iframe.contentDocument || iframe.contentWindow.document;
-      frameDoc.open();
-      frameDoc.write(htmlDoc);
-      frameDoc.close();
+      document.body.appendChild(modal);
+      document.body.classList.add("printing-modal");
 
-      setTimeout(() => {
-        try {
-          iframe.contentWindow.focus();
-          iframe.contentWindow.print();
-        } catch (printErr) {
-          console.error("PDF print failed:", printErr);
-          this.showError("تعذر فتح نافذة حفظ PDF.");
-        }
-      }, 250);
+      const closeModal = () => {
+        document.body.classList.remove("printing-modal");
+        modal.remove();
+      };
+
+      modal.querySelector("#exam-pdf-close-btn").addEventListener("click", closeModal);
+      modal.addEventListener("click", (ev) => {
+        if (ev.target === modal) closeModal();
+      });
+      modal.querySelector("#exam-pdf-print-btn").addEventListener("click", () => {
+        window.print();
+      });
+      modal.querySelector("#exam-pdf-download-btn").addEventListener("click", () => {
+        const safeName = (exam.title || "exam-results").replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, "_");
+        const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `نتائج_${safeName}.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
     } catch (err) {
       this.hideLoading();
       this.showError("فشل تصدير ملف PDF للنتائج: " + err.message);
