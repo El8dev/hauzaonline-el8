@@ -3592,6 +3592,10 @@ body.dark-theme .student-attendance-box.closed-time {
     border-radius: 0 !important;
     overflow: visible !important;
   }
+  .grade-sheet-page + .grade-sheet-page {
+    page-break-before: always !important;
+    break-before: page !important;
+  }
   #certificate-modal {
     position: absolute !important;
     left: 0 !important;

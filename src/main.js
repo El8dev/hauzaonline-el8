@@ -5048,6 +5048,410 @@ class AppViewManager {
     `;
   }
 
+  async exportStageGradesPDF(presetStage = null, presetSection = null) {
+    try {
+      this.showLoading();
+      const data = await this.loadAcademicData(true);
+      this.hideLoading();
+
+      const approvedStudents = (data.students || []).filter(isStudentApproved);
+      if (approvedStudents.length === 0) {
+        this.showError("لا توجد طالبات معتمدات لإصدار الكشف.");
+        return;
+      }
+
+      const stageOrder = [...((this._cachedStructureSettings && this._cachedStructureSettings.stages) || [])];
+      approvedStudents.forEach((s) => {
+        if (s.stage && !stageOrder.includes(s.stage)) stageOrder.push(s.stage);
+      });
+      const availableStages = stageOrder.filter((st) =>
+        approvedStudents.some((s) => normalizeArabic(s.stage) === normalizeArabic(st))
+      );
+      if (availableStages.length === 0) {
+        this.showError("لا توجد مراحل تحتوي على طالبات معتمدات.");
+        return;
+      }
+
+      const regStage = document.getElementById("registry-stage-filter")?.value || "";
+      const regQual = document.getElementById("registry-qual-filter")?.value || "";
+      let selectedStage = presetStage || (regStage && availableStages.includes(regStage) ? regStage : availableStages[0]);
+      let selectedSection = presetSection !== null ? presetSection : regQual || "";
+      let selectedPeriod = "half"; // 'half' | 'final'
+
+      const preferredSubjectOrder = [
+        "التلاوة", "تلاوة",
+        "الفقه", "فقه",
+        "العقائد", "عقائد",
+        "النحو", "نحو",
+        "علوم القران", "علوم القرآن",
+        "السيرة", "سيرة",
+        "المنطق", "منطق",
+      ].map(normalizeArabic);
+
+      const getHijriYear = () => {
+        try {
+          const raw = new Intl.DateTimeFormat("en-u-ca-islamic", { year: "numeric" }).format(new Date());
+          const digits = toLatinDigits(raw).replace(/\D/g, "");
+          if (digits.length === 4) return digits;
+        } catch (e) {
+          /* ignore */
+        }
+        return String(Math.floor((new Date().getFullYear() - 622) * (33 / 32)));
+      };
+      const gregYear = String(new Date().getFullYear());
+      const hijriYear = getHijriYear();
+
+      const getSectionsInStage = (stage) => {
+        const secs = [];
+        approvedStudents.forEach((s) => {
+          if (normalizeArabic(s.stage) === normalizeArabic(stage) && s.qualification) {
+            if (!secs.some((x) => normalizeArabic(x) === normalizeArabic(s.qualification))) {
+              secs.push(s.qualification);
+            }
+          }
+        });
+        const configured = this.getSectionsForStage(stage) || [];
+        secs.sort((a, b) => {
+          const ia = configured.findIndex((c) => normalizeArabic(c) === normalizeArabic(a));
+          const ib = configured.findIndex((c) => normalizeArabic(c) === normalizeArabic(b));
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          if (ia !== -1) return -1;
+          if (ib !== -1) return 1;
+          return a.localeCompare(b, "ar");
+        });
+        return secs;
+      };
+
+      const buildSheetsData = (stage, sectionFilter, period) => {
+        const periodLabel = period === "final" ? "النهائي" : "نصف السنه";
+        const stageExams = (data.exams || []).filter((e) => {
+          const es = normalizeArabic(e.target_stage || e.targetStage || "");
+          return es === normalizeArabic(stage) || es === normalizeArabic("الكل");
+        });
+
+        // جمع مواد هذه المرحلة من الامتحانات الفعلية (وترتيبها حسب الترتيب المعتمد في الكشف الرسمي)
+        const subjectMap = new Map();
+        stageExams.forEach((e) => {
+          const subj = (e.subject || "").trim();
+          const norm = normalizeArabic(subj);
+          if (!norm || norm === normalizeArabic("غير محدد")) return;
+          if (!subjectMap.has(norm)) subjectMap.set(norm, subj);
+        });
+        const subjects = Array.from(subjectMap.entries())
+          .sort(([normA, nameA], [normB, nameB]) => {
+            const ia = preferredSubjectOrder.indexOf(normA);
+            const ib = preferredSubjectOrder.indexOf(normB);
+            if (ia !== -1 && ib !== -1) return ia - ib;
+            if (ia !== -1) return -1;
+            if (ib !== -1) return 1;
+            return nameA.localeCompare(nameB, "ar");
+          })
+          .map(([, name]) => name);
+
+        const sections = sectionFilter ? [sectionFilter] : getSectionsInStage(stage);
+        const sectionsToRender = sections.length > 0 ? sections : ["الكل"];
+
+        const sheetsHtml = sectionsToRender
+          .map((sec) => {
+            const secStudents = approvedStudents
+              .filter(
+                (s) =>
+                  normalizeArabic(s.stage) === normalizeArabic(stage) &&
+                  (sec === "الكل" || normalizeArabic(s.qualification) === normalizeArabic(sec))
+              )
+              .sort((a, b) => (a.student_name || "").localeCompare(b.student_name || "", "ar"));
+
+            const rowsHtml = secStudents
+              .map((stud, idx) => {
+                const studSubs = this.getStudentSubmissions(stud, data);
+                const subByExam = new Map();
+                studSubs.forEach((s) => {
+                  const prev = subByExam.get(s.exam_id);
+                  if (!prev || (Number(s.score) || 0) > (Number(prev.score) || 0)) {
+                    subByExam.set(s.exam_id, s);
+                  }
+                });
+
+                let failOrMissingCount = 0;
+                const cellsHtml = subjects
+                  .map((subj) => {
+                    const normSubj = normalizeArabic(subj);
+                    const matchingExams = stageExams.filter(
+                      (e) =>
+                        normalizeArabic(e.subject) === normSubj &&
+                        (examTargetsStudent(e, stud.stage, stud.qualification) || subByExam.has(e.id))
+                    );
+                    // إذا وُجدت امتحانات بنوع الفترة المطلوبة نفضلها، وإلا نعتمد الامتحانات الموجودة للمادة (مثل quiz من 50)
+                    const typedExams = matchingExams.filter((e) => examType(e) === period);
+                    const candidateExams = typedExams.length > 0 ? typedExams : matchingExams;
+
+                    let bestScore = null;
+                    candidateExams.forEach((e) => {
+                      const sub = subByExam.get(e.id);
+                      if (!sub) return;
+                      const maxPts = Number(data.maxScores[e.id]) || 50;
+                      const raw = Number(sub.score) || 0;
+                      const scaled = Math.abs(maxPts - 50) > 0.01 && maxPts > 0 ? round2((raw / maxPts) * 50) : round2(raw);
+                      if (bestScore === null || scaled > bestScore) bestScore = scaled;
+                    });
+
+                    if (bestScore === null) {
+                      failOrMissingCount++;
+                      return `<td class="cell-score cell-red">؟</td>`;
+                    }
+                    const isFail = bestScore < 25;
+                    if (isFail) failOrMissingCount++;
+                    return `<td class="cell-score ${isFail ? "cell-red" : "cell-black"}">${formatScore(bestScore)}</td>`;
+                  })
+                  .join("");
+
+                const nameRed = failOrMissingCount >= 3;
+                const displayName = (stud.student_name || "").trim();
+                return `
+                  <tr>
+                    <td class="cell-idx">.${idx + 1}</td>
+                    <td class="cell-name ${nameRed ? "cell-red" : "cell-black"}">${escapeHtml(displayName)}</td>
+                    ${cellsHtml}
+                  </tr>
+                `;
+              })
+              .join("");
+
+            const subjectRow1 = subjects
+              .map((subj) => `<th class="th-subject">${escapeHtml(subj)}</th>`)
+              .join("");
+            const subjectRow2 = subjects
+              .map(() => `<th class="th-period">${escapeHtml(periodLabel)}</th>`)
+              .join("");
+
+            return `
+              <div class="grade-sheet-page">
+                <div class="sheet-top-title">
+                  <span class="title-red">(درجة الامتحان من 50 )</span>
+                  <span class="title-black">درجات ${escapeHtml(periodLabel)} &nbsp; ${escapeHtml(stage)} &nbsp; ( &nbsp; ${escapeHtml(sec)} &nbsp; ) &nbsp; ${escapeHtml(gregYear)} - ${escapeHtml(hijriYear)}</span>
+                </div>
+                <table class="official-sheet-table">
+                  <thead>
+                    <tr>
+                      <th rowspan="2" class="th-idx">ت</th>
+                      <th rowspan="2" class="th-name">الاســـــــــم</th>
+                      ${subjectRow1}
+                    </tr>
+                    <tr>
+                      ${subjectRow2}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${rowsHtml || `<tr><td colspan="${2 + subjects.length}" style="padding:16px; text-align:center;">لا توجد طالبات في هذه الشعبة.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            `;
+          })
+          .join("");
+
+        return { sheetsHtml, subjectsCount: subjects.length, sectionsCount: sectionsToRender.length };
+      };
+
+      const sheetStyles = `
+        @page { size: A4 portrait; margin: 10mm; }
+        .grade-sheet-page { background: #fff; color: #000; direction: rtl; padding: 6px 2px 18px; }
+        .sheet-top-title {
+          text-align: center;
+          font-size: 16px;
+          font-weight: 800;
+          margin: 0 0 10px 0;
+          line-height: 1.6;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 14px;
+        }
+        .sheet-top-title .title-red { color: #b91c1c; }
+        .sheet-top-title .title-black { color: #000; }
+        .official-sheet-table {
+          width: 100%;
+          border-collapse: collapse;
+          border: 1.5px solid #000;
+          font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+          background: #fff;
+        }
+        .official-sheet-table thead { display: table-header-group; }
+        .official-sheet-table tr { page-break-inside: avoid; break-inside: avoid; }
+        .official-sheet-table th,
+        .official-sheet-table td {
+          border: 1px solid #000;
+          text-align: center;
+          vertical-align: middle;
+        }
+        .official-sheet-table thead th {
+          background: #d9d9d9;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .official-sheet-table .th-idx {
+          width: 34px;
+          font-size: 15px;
+          font-weight: 800;
+          color: #000;
+          padding: 6px 4px;
+        }
+        .official-sheet-table .th-name {
+          min-width: 175px;
+          font-size: 16px;
+          font-weight: 800;
+          color: #000;
+          padding: 6px 8px;
+        }
+        .official-sheet-table .th-subject {
+          font-size: 15px;
+          font-weight: 800;
+          color: #b91c1c;
+          padding: 6px 5px;
+          white-space: nowrap;
+        }
+        .official-sheet-table .th-period {
+          font-size: 12px;
+          font-weight: 700;
+          color: #000;
+          padding: 3px 4px;
+          white-space: nowrap;
+        }
+        .official-sheet-table .cell-idx {
+          font-size: 13px;
+          font-weight: 700;
+          color: #000;
+          padding: 5px 4px;
+          direction: ltr;
+        }
+        .official-sheet-table .cell-name {
+          text-align: right;
+          font-size: 14px;
+          font-weight: 700;
+          padding: 5px 10px;
+          white-space: nowrap;
+        }
+        .official-sheet-table .cell-score {
+          font-size: 14px;
+          font-weight: 800;
+          padding: 5px 4px;
+          white-space: nowrap;
+        }
+        .official-sheet-table .cell-red { color: #c0392b; }
+        .official-sheet-table .cell-black { color: #000; }
+      `;
+
+      const existingModal = document.getElementById("exam-results-pdf-modal");
+      if (existingModal) existingModal.remove();
+
+      const modal = document.createElement("div");
+      modal.id = "exam-results-pdf-modal";
+      modal.className = "modal";
+      modal.style.cssText =
+        "position:fixed; inset:0; z-index:10050; background:rgba(15,23,42,0.75); display:flex; flex-direction:column; align-items:center; overflow-y:auto; padding:0.75rem;";
+
+      modal.innerHTML = `
+        <div class="no-print" style="width:100%; max-width:960px; display:flex; flex-wrap:wrap; gap:0.5rem; justify-content:space-between; align-items:center; background:#0f172a; color:#fff; padding:0.75rem 1rem; border-radius:12px 12px 0 0; position:sticky; top:0; z-index:3;">
+          <div style="display:flex; gap:0.45rem; flex-wrap:wrap; align-items:center;">
+            <select id="stage-pdf-stage-sel" style="padding:0.4rem 0.6rem; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:0.85rem; font-weight:700;">
+              ${availableStages.map((st) => `<option value="${escapeHtml(st)}" ${st === selectedStage ? "selected" : ""}>${escapeHtml(st)}</option>`).join("")}
+            </select>
+            <select id="stage-pdf-sec-sel" style="padding:0.4rem 0.6rem; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:0.85rem; font-weight:700;"></select>
+            <select id="stage-pdf-period-sel" style="padding:0.4rem 0.6rem; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:0.85rem; font-weight:700;">
+              <option value="half" selected>نصف السنة</option>
+              <option value="final">النهائي</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+            <button type="button" id="stage-pdf-print-btn" class="btn-primary" style="padding:0.45rem 1rem; background:#059669; border-color:#059669; font-weight:700; font-size:0.85rem;">حفظ كـ PDF / طباعة</button>
+            <button type="button" id="stage-pdf-download-btn" class="btn-secondary" style="padding:0.45rem 0.85rem; font-size:0.82rem;">تنزيل الكشف</button>
+            <button type="button" id="stage-pdf-close-btn" class="btn-danger" style="padding:0.45rem 0.85rem; font-size:0.82rem;">إغلاق</button>
+          </div>
+        </div>
+        <div id="exam-results-pdf-sheet" style="width:100%; max-width:960px; background:#fff; color:#000; padding:1rem; border-radius:0 0 12px 12px; direction:rtl; overflow-x:auto;">
+          <style>${sheetStyles}</style>
+          <div id="stage-pdf-sheets-body"></div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+      document.body.classList.add("printing-modal");
+
+      const stageSel = modal.querySelector("#stage-pdf-stage-sel");
+      const secSel = modal.querySelector("#stage-pdf-sec-sel");
+      const periodSel = modal.querySelector("#stage-pdf-period-sel");
+      const bodyEl = modal.querySelector("#stage-pdf-sheets-body");
+
+      let lastRenderedHtml = "";
+
+      const populateSections = () => {
+        const secs = getSectionsInStage(selectedStage);
+        secSel.innerHTML =
+          `<option value="">جميع الشعب (صفحة لكل شعبة)</option>` +
+          secs.map((s) => `<option value="${escapeHtml(s)}" ${normalizeArabic(s) === normalizeArabic(selectedSection) ? "selected" : ""}>شعبة ${escapeHtml(s)}</option>`).join("");
+        if (selectedSection && !secs.some((s) => normalizeArabic(s) === normalizeArabic(selectedSection))) {
+          selectedSection = "";
+          secSel.value = "";
+        }
+      };
+
+      const renderSheets = () => {
+        const { sheetsHtml } = buildSheetsData(selectedStage, selectedSection, selectedPeriod);
+        lastRenderedHtml = sheetsHtml;
+        bodyEl.innerHTML = sheetsHtml;
+      };
+
+      populateSections();
+      renderSheets();
+
+      stageSel.addEventListener("change", () => {
+        selectedStage = stageSel.value;
+        selectedSection = "";
+        populateSections();
+        renderSheets();
+      });
+      secSel.addEventListener("change", () => {
+        selectedSection = secSel.value;
+        renderSheets();
+      });
+      periodSel.addEventListener("change", () => {
+        selectedPeriod = periodSel.value;
+        renderSheets();
+      });
+
+      const closeModal = () => {
+        document.body.classList.remove("printing-modal");
+        modal.remove();
+      };
+
+      modal.querySelector("#stage-pdf-close-btn").addEventListener("click", closeModal);
+      modal.addEventListener("click", (ev) => {
+        if (ev.target === modal) closeModal();
+      });
+      modal.querySelector("#stage-pdf-print-btn").addEventListener("click", () => {
+        window.print();
+      });
+      modal.querySelector("#stage-pdf-download-btn").addEventListener("click", () => {
+        const fullHtml = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>كشف درجات ${escapeHtml(selectedStage)}</title><style>body{margin:0;padding:12px;background:#fff;font-family:"Segoe UI",Tahoma,Arial,sans-serif;} .grade-sheet-page + .grade-sheet-page{page-break-before:always;break-before:page;} ${sheetStyles}</style></head><body>${lastRenderedHtml}</body></html>`;
+        const safeStage = selectedStage.replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, "_");
+        const safeSec = selectedSection ? `_${selectedSection}` : "_جميع_الشعب";
+        const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `درجات_${safeStage}${safeSec}.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+    } catch (err) {
+      this.hideLoading();
+      this.showError("فشل إنشاء كشف درجات المرحلة: " + err.message);
+    }
+  }
+
   async exportExamResultsPDF(examId = null) {
     try {
       let exam, questions, rows, stageFilter = "", qualFilter = "";

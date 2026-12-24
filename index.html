@@ -620,8 +620,12 @@
 
  <div class="form-card">
  <div class="button-bar"
- style="margin-top: 0; margin-bottom: 1.25rem; justify-content: space-between; align-items: center; display: flex;">
- <h3 style="font-weight: 600;"> امتحاناتك الحالية</h3>
+ style="margin-top: 0; margin-bottom: 1.25rem; justify-content: space-between; align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem;">
+ <h3 style="font-weight: 600; margin: 0;"> امتحاناتك الحالية</h3>
+ <button type="button" onclick="window.app.exportStageGradesPDF()" class="btn-primary no-print"
+ style="padding: 0.45rem 0.95rem; font-size: 0.85rem; font-weight: 700; background-color: #b91c1c; border-color: #b91c1c;">
+ كشف درجات المرحلة PDF
+ </button>
  </div>
 
  <!-- شريط بحث وتصفية الامتحانات للمشرف -->
@@ -954,6 +958,10 @@
 
  <!-- Row 3: Action Buttons (Equal Height, Responsive) -->
  <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; width: 100%; align-items: stretch;">
+ <button onclick="window.app.exportStageGradesPDF()" class="btn-primary no-print"
+ style="flex: 2; min-width: 145px; background: linear-gradient(135deg, #991b1b, #dc2626); border: none; padding: 0.5rem 0.75rem; font-size: 0.82rem; font-weight: 700; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; gap: 4px; box-shadow: 0 2px 4px rgba(153, 27, 27, 0.2);">
+ كشف درجات المرحلة PDF
+ </button>
  <button onclick="window.app.generateMasterGradesReport()" class="btn-primary no-print"
  style="flex: 2; min-width: 135px; background: linear-gradient(135deg, #1e3a8a, #3b82f6); border: none; padding: 0.5rem 0.75rem; font-size: 0.82rem; font-weight: 700; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; gap: 4px; box-shadow: 0 2px 4px rgba(30, 58, 138, 0.2);">
  كشف الدرجات للنشر
