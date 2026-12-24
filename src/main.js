@@ -3492,6 +3492,7 @@ class AppViewManager {
               <div class="button-bar" style="flex-wrap: wrap;">
                 <button onclick="window.copyToClipboard(${jsArg(shareUrl)})" class="btn-secondary" style="font-size: 0.85rem;"> نسخ الرابط</button>
                 <button data-exam-results="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;"> عرض النتائج</button>
+                <button data-exam-pdf="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem; background: #ecfdf5; color: #065f46; border-color: #10b981;" title="تصدير كشف نتائج هذا الامتحان بصيغة PDF"> تصدير PDF</button>
                 <button data-exam-edit="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="تعديل عنوان الامتحان ووقته وأسئلته وإجاباته الصحيحة"> تعديل الامتحان</button>
                 <button data-exam-extend="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="تعديل وقت انتهاء الامتحان"> تعديل الوقت</button>
                 <button data-exam-reset="${escapeHtml(exam.id)}" class="btn-secondary" style="font-size: 0.85rem;" title="السماح لطالبة بإعادة دخول الامتحان"> إعادة فتح</button>
@@ -3505,6 +3506,9 @@ class AppViewManager {
     const byId = new Map(filtered.map((e) => [e.id, e]));
     container.querySelectorAll("[data-exam-results]").forEach((btn) => {
       btn.addEventListener("click", () => this.creatorController.loadExamResults(btn.dataset.examResults));
+    });
+    container.querySelectorAll("[data-exam-pdf]").forEach((btn) => {
+      btn.addEventListener("click", () => this.exportExamResultsPDF(btn.dataset.examPdf));
     });
     container.querySelectorAll("[data-exam-edit]").forEach((btn) => {
       btn.addEventListener("click", () => this.openEditExamModal(btn.dataset.examEdit));
@@ -4923,6 +4927,8 @@ class AppViewManager {
       );
     }
 
+    this.currentFilteredResults = { exam, questions, rows: filteredSubmissions, stageFilter, qualFilter, rawSearch };
+
     // جلب الجلسات المفتوحة (طالبات دخلن الامتحان ولم يُسلّمن بعد)
     let unsubmittedSessions = [];
     const supabase = window.getSupabaseClient ? window.getSupabaseClient() : null;
@@ -5039,6 +5045,299 @@ class AppViewManager {
       </table>
       ${unsubmittedHtml}
     `;
+  }
+
+  async exportExamResultsPDF(examId = null) {
+    try {
+      let exam, questions, rows, stageFilter = "", qualFilter = "";
+
+      if (examId && (!this.currentExamViewData || this.currentExamViewData.exam?.id !== examId)) {
+        this.showLoading();
+        const [examRaw, questionsData, submissionsRaw] = await Promise.all([
+          this.creatorController.examRepository.getExamById(examId),
+          this.creatorController.examRepository.getAdminExamQuestions(examId),
+          this.creatorController.submissionRepository.getSubmissionsByExam(examId),
+          this.loadAcademicData().catch(() => null),
+        ]);
+        this.hideLoading();
+        if (!examRaw) {
+          this.showError("لم يتم العثور على الامتحان.");
+          return;
+        }
+        exam = new window.Exam(examRaw);
+        questions = (questionsData || []).map((q) => new window.Question(q));
+        const submissions = (submissionsRaw || []).map((s) => new window.Submission(s));
+
+        const students = (this.academicCache && this.academicCache.students) || [];
+        const byId = new Map();
+        const byPhone = new Map();
+        const byNormPhone = new Map();
+        const byNormName = new Map();
+        students.forEach((s) => {
+          if (s.id) byId.set(s.id, s);
+          if (s.student_phone) {
+            if (!byPhone.has(s.student_phone)) byPhone.set(s.student_phone, s);
+            const np = normalizePhone(s.student_phone);
+            if (np && !byNormPhone.has(np)) byNormPhone.set(np, s);
+          }
+          const nn = normalizeArabic(s.student_name || "");
+          if (nn && !byNormName.has(nn)) byNormName.set(nn, s);
+          const nf = normalizeArabic(`${s.student_name || ""} ${s.surname || ""}`);
+          if (nf && !byNormName.has(nf)) byNormName.set(nf, s);
+        });
+        const findStudent = (sub) => {
+          if (sub.studentId && byId.has(sub.studentId)) return byId.get(sub.studentId);
+          const normSubName = normalizeArabic(sub.studentName || "");
+          if (normSubName && byNormName.has(normSubName)) return byNormName.get(normSubName);
+          if (sub.studentPhone) return byPhone.get(sub.studentPhone) || byNormPhone.get(normalizePhone(sub.studentPhone)) || null;
+          return null;
+        };
+        rows = submissions.map((sub) => ({ sub, student: findStudent(sub) }));
+        rows.sort((a, b) => {
+          const stageA = a.student?.stage || "";
+          const stageB = b.student?.stage || "";
+          if (stageA !== stageB) return stageA.localeCompare(stageB, "ar");
+          const qualA = a.student?.qualification || "";
+          const qualB = b.student?.qualification || "";
+          if (qualA !== qualB) return qualA.localeCompare(qualB, "ar");
+          return (a.sub.studentName || "").localeCompare(b.sub.studentName || "", "ar");
+        });
+      } else if (this.currentFilteredResults) {
+        ({ exam, questions, rows, stageFilter, qualFilter } = this.currentFilteredResults);
+      } else {
+        this.showError("لا توجد نتائج محمّلة للتصدير.");
+        return;
+      }
+
+      if (!rows || rows.length === 0) {
+        this.showError("لا توجد تسليمات لتصديرها كملف PDF.");
+        return;
+      }
+
+      const totalPoints = Math.round((questions || []).reduce((sum, q) => sum + (Number(q.points) || 0), 0) * 100) / 100;
+      const pcts = rows.map(({ sub }) => (totalPoints > 0 ? percentOf(sub.score, totalPoints) : null)).filter((p) => p !== null);
+      const avgPct = pcts.length ? round2(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
+      const passedCount = pcts.filter((p) => p >= 50).length;
+      const printDate = new Date().toLocaleDateString("ar-EG", { year: "numeric", month: "long", day: "numeric" });
+      const stageLabel = stageFilter || exam.target_stage || exam.targetStage || "جميع المراحل";
+      const qualLabel = qualFilter ? `شعبة ${qualFilter}` : "جميع الشعب";
+      const subjectLabel = exam.subject && exam.subject !== "غير محدد" ? exam.subject : "—";
+      const logoUrl = new URL("./logo.png", window.location.href).href;
+
+      const tableRowsHtml = rows
+        .map(({ sub, student }, idx) => {
+          const hawzaNum = student?.member_number ?? student?.hawza_number ?? "—";
+          const where = student
+            ? `${student.stage || "—"}${student.qualification ? " / شعبة " + student.qualification : ""}`
+            : "—";
+          const pct = totalPoints > 0 ? percentOf(sub.score, totalPoints) : null;
+          const word = pct !== null ? gradeWord(pct) : "—";
+          const isPass = pct === null || pct >= 50;
+          const scoreColor = isPass ? "#065f46" : "#b91c1c";
+          const fullName = student
+            ? `${student.student_name || sub.studentName || ""} ${student.surname || ""}`.trim()
+            : sub.studentName || "—";
+
+          return `
+            <tr>
+              <td class="num">${idx + 1}</td>
+              <td class="name">${escapeHtml(fullName)}</td>
+              <td class="num">${escapeHtml(String(hawzaNum))}</td>
+              <td>${escapeHtml(where)}</td>
+              <td class="score" style="color:${scoreColor};">${formatScore(sub.score)} / ${formatScore(totalPoints)}</td>
+              <td class="num">${pct !== null ? `${formatScore(pct)}%` : "—"}</td>
+              <td style="font-weight:700; color:${scoreColor};">${escapeHtml(word)}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const htmlDoc = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>نتائج امتحان - ${escapeHtml(exam.title || "")}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      direction: rtl;
+      background: #fff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 3px solid #1b3d8c;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      gap: 12px;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-brand img {
+      width: 58px;
+      height: 58px;
+      object-fit: contain;
+      border-radius: 50%;
+      border: 2px solid #c5a04f;
+    }
+    .header-brand h1 {
+      margin: 0;
+      font-size: 18px;
+      color: #1b3d8c;
+    }
+    .header-brand p {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: #475569;
+    }
+    .header-meta {
+      text-align: left;
+      font-size: 12px;
+      color: #334155;
+      line-height: 1.7;
+    }
+    .summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    .summary-bar span {
+      margin-left: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    th {
+      background: #1b3d8c;
+      color: #fff;
+      padding: 7px 6px;
+      border: 1px solid #1b3d8c;
+      font-weight: 700;
+      text-align: center;
+    }
+    th.name { text-align: right; }
+    td {
+      padding: 6px;
+      border: 1px solid #cbd5e1;
+      text-align: center;
+    }
+    td.name {
+      text-align: right;
+      font-weight: 600;
+    }
+    td.score {
+      font-weight: 800;
+      direction: ltr;
+      white-space: nowrap;
+    }
+    td.num {
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+    .footer {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 11px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-brand">
+      <img src="${escapeHtml(logoUrl)}" alt="شعار الحوزة" onerror="this.style.display='none'">
+      <div>
+        <h1>حوزة أم البنين النسوية الإلكترونية</h1>
+        <p>كشف نتائج امتحان: <strong>${escapeHtml(exam.title || "")}</strong></p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div><strong>المادة:</strong> ${escapeHtml(subjectLabel)}</div>
+      <div><strong>تاريخ التصدير:</strong> ${escapeHtml(printDate)}</div>
+    </div>
+  </div>
+  <div class="summary-bar">
+    <span><strong>المرحلة:</strong> ${escapeHtml(stageLabel)}</span>
+    <span><strong>الشعبة:</strong> ${escapeHtml(qualLabel)}</span>
+    <span><strong>عدد الممتحنات:</strong> ${rows.length}</span>
+    <span><strong>الدرجة الكلية:</strong> ${formatScore(totalPoints)}</span>
+    ${avgPct !== null ? `<span><strong>متوسط النسبة:</strong> ${formatScore(avgPct)}%</span>` : ""}
+    ${pcts.length ? `<span><strong>الناجحات:</strong> ${passedCount} / ${pcts.length}</span>` : ""}
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px;">#</th>
+        <th class="name">اسم الطالبة</th>
+        <th style="width:76px;">الرقم الحوزوي</th>
+        <th>المرحلة / الشعبة</th>
+        <th style="width:88px;">الدرجة</th>
+        <th style="width:66px;">النسبة</th>
+        <th style="width:78px;">التقدير</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${tableRowsHtml}
+    </tbody>
+  </table>
+  <div class="footer">صادر من منصة حوزة أم البنين النسوية الإلكترونية</div>
+</body>
+</html>`;
+
+      const existingFrame = document.getElementById("exam-results-pdf-frame");
+      if (existingFrame) existingFrame.remove();
+
+      const iframe = document.createElement("iframe");
+      iframe.id = "exam-results-pdf-frame";
+      iframe.style.cssText = "position:fixed; right:0; bottom:0; width:0; height:0; border:0; visibility:hidden;";
+      document.body.appendChild(iframe);
+
+      const frameDoc = iframe.contentDocument || iframe.contentWindow.document;
+      frameDoc.open();
+      frameDoc.write(htmlDoc);
+      frameDoc.close();
+
+      setTimeout(() => {
+        try {
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+        } catch (printErr) {
+          console.error("PDF print failed:", printErr);
+          this.showError("تعذر فتح نافذة حفظ PDF.");
+        }
+      }, 250);
+    } catch (err) {
+      this.hideLoading();
+      this.showError("فشل تصدير ملف PDF للنتائج: " + err.message);
+    }
   }
 
   async resetStudentExamSession(examId, studentNumber, studentName) {

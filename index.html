@@ -1429,7 +1429,8 @@
  <div class="form-card">
  <div class="button-bar" style="margin-top: 0; margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
  <button id="results-back-btn" class="btn-secondary">العودة للرئيسية</button>
- <button onclick="window.print()" class="btn-primary no-print" style="padding: 0.6rem 1.25rem;"> طباعة النتائج</button>
+ <button type="button" id="results-export-pdf-btn" onclick="window.app.exportExamResultsPDF()" class="btn-primary no-print" style="padding: 0.6rem 1.25rem; background-color: #059669; border-color: #059669; font-weight: 700;">تصدير PDF للنتائج</button>
+ <button onclick="window.print()" class="btn-secondary no-print" style="padding: 0.6rem 1.1rem;"> طباعة الصفحة</button>
  <input type="text" id="results-search-input" class="form-control" placeholder="ابحث في النتائج بالاسم أو الهاتف..." oninput="window.app.renderFilteredExamResults()" style="flex: 1; min-width: min(180px, 100%); padding: 0.5rem 0.8rem; font-size: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--card-bg);">
  <div style="display: flex; gap: 0.5rem;">
  <select id="results-stage-filter" class="form-control" onchange="window.app.renderFilteredExamResults()">
